@@ -251,7 +251,8 @@ static int smartFamily(const char* ip) {
   const char* req = "{\"method\":\"login\",\"params\":{\"sub_method\":\"discover\"}}";
   tpap::Bytes body;
   int code = tpap::post(ip, 80, "/", "application/json", (const uint8_t*)req, strlen(req), body);
-  if (code < 0) return -1;
+  // -102 is a reply without a usable Content-Length: the plug did answer, so it isn't "no reply"
+  if (code < 0 && code != -102) return -1;
   if (code != 200) return 0;
   JsonDocument d;
   if (deserializeJson(d, (const char*)body.data(), body.size()) || (d["error_code"] | -1) != 0) return 0;
