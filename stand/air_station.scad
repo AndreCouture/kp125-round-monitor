@@ -3,7 +3,14 @@
 // Closed desk station: round display on the front, SEN55 standing upright behind it, breathing
 // through the left side (as seen from the front). Pieces: "shell", "back" (rear plate) and "cap"
 // (from display_stand.scad, with button holes), which holds the board in the shell.
-// NOT yet test-printed. The earlier sensor-lying-flat layout is in air_station_flat.scad.
+// The earlier sensor-lying-flat layout is in air_station_flat.scad.
+//
+// Assembly: board and cap straight into the display pocket from the back (the side walls are bare);
+// adapter between the floor posts; drop the SEN55 into the cradle on the rear plate (from the top,
+// connector down, black side away from the plate); push the plate in until its four legs click.
+//
+// First print (2026-12-08) had the sensor supports on the side walls, which blocked the cap, and a
+// loose rear plate. This version has not been printed yet.
 //
 // SEN55 numbers are from Sensirion's SEN5x datasheet (outline drawing) and mechanical design
 // guidelines: inlets and outlet on one long face, sealed from the case and from each other;
@@ -23,8 +30,9 @@ cable_under = 10;                // room under the sensor for its plug and the b
 // ---------- body ----------
 st_tilt  = 10;                      // front face leans back
 sw       = 2.0;                     // shell wall
-seal_h   = 0.8;                     // sealing ribs on the left wall (add thin foam if loose)
-W        = 49;                      // overall width
+wall_gap = 0.15;                    // cradle to left wall
+sheet    = 0.8;                     // cradle's left side, carrying the air openings
+W        = 50;                      // overall width
 DP       = 54;                      // overall depth
 lift     = cable_under - 7;         // raises the display so a toothpick passes over the sensor
 H        = 89 + lift;               // overall height
@@ -38,6 +46,11 @@ floor_t  = 6;                       // bottom thickness (holds the cable groove)
 plate_t  = 2;                       // rear plate
 rebate   = 1.0;                     // shell lip around the rear plate
 plate_fit = 0.15;
+leg_len  = 14;                      // rear plate clip legs: length, thickness, width
+leg_t    = 1.4;
+leg_w    = 6;
+barb     = 0.8;                     // barb height; it catches barb - 0.2 into the shell
+legs     = [[-10, 1], [10, 1], [-13, -1], [13, -1]];   // x, 1 = under the top / -1 = on the floor
 groove   = [7, 4.5];                // USB cable groove under the base: width, depth
 hdr_w    = 16;                      // slot at the top of the display ring for the 12-pin wires
 adapter  = [25.4, 5, 17.8];         // adapter board standing on edge (measure yours)
@@ -45,7 +58,7 @@ adapter  = [25.4, 5, 17.8];         // adapter board standing on edge (measure y
 s_c   = floor_t + 5 + plug_straight + usb_out + D/2 + lift;   // display centre, up the front face
 wl    = -W/2 + sw;                  // left wall, inner face
 wr    =  W/2 - sw;                  // right wall, inner face
-vx    = wl + seal_h;                // sensor's air face
+vx    = wl + wall_gap + sheet;      // sensor's air face
 vy    = DP - plate_t - 0.4 - sen[1];  // sensor's front (black) face
 vz    = floor_t + cable_under;      // sensor's connector end
 adp_y = 18.5;                       // adapter board, front face
@@ -89,33 +102,59 @@ module cavity() {
     intersection() { along_y(-5, DP + 5) offset(r=-sw) front2d(); behind_face(sw); above(floor_t); }
 }
 
-// A ledge growing out of a side wall: p = how far it reaches in, [y0, y1] its flat part.
-// The underside toward the front face slopes at 45 degrees, so it prints without support.
-module ledge(side, p, y0, y1, z, h) {
-    x = side < 0 ? wl : wr;
-    hull() {
-        translate([side < 0 ? x - 0.5 : x - p, y0, z]) cube([p + 0.5, y1 - y0, h]);
-        translate([side < 0 ? x - 0.5 : x, y0 - p, z]) cube([0.5, 0.1, h]);
+// ---------- sensor cradle (part of the rear plate) ----------
+// Everything is a straight extrusion toward the front, so it prints without support with the plate
+// outside face down. The sensor drops in from the top.
+module cradle() {
+    back = DP - plate_t;                 // plate's inner face
+    z0 = vz - 1.6;  zh = sen[2] + 1.6;
+    xr = vx + sen[0] + 0.15;             // right rail, inner face
+    difference() {
+        union() {
+            translate([vx - sheet, vy - 1.2, z0]) cube([sheet, back - vy + 1.21, zh]);      // left side
+            translate([xr, vy - 1.2, z0]) cube([1.2, back - vy + 1.21, zh]);                // right side
+            // floor: two strips, the connector and its wires hang between them
+            translate([vx - sheet, vy - 1.2, z0]) cube([sheet + 3, back - vy + 1.21, 1.6]);
+            translate([xr - 3, vy - 1.2, z0]) cube([3 + 1.2, back - vy + 1.21, 1.6]);
+            // front lips hold the sensor against the plate
+            for (u = [2, sen[2] - 10]) {
+                translate([vx - sheet, vy - 1.2, vz + u]) cube([sheet + 1.5, 1.2, 8]);
+                translate([xr - 1.5, vy - 1.2, vz + u]) cube([1.5 + 1.2, 1.2, 8]);
+            }
+            // small pads at the back take up the slack to the plate
+            for (x = [vx + 2, xr - 5]) translate([x, back - 0.35, vz + 18]) cube([3, 0.36, 14]);
+            // thin ridges around the openings press toward the case wall
+            for (u = [out_u - out_d/2 - 1.2, (out_u + out_d/2 + in_u - in_wh[0]/2)/2, in_u + in_wh[0]/2 + 1.7])
+                translate([vx - sheet - wall_gap, vy, vz + u - 0.6]) cube([wall_gap + 0.01, back - vy, 1.2]);
+            translate([vx - sheet - wall_gap, vy - 1.2, vz]) cube([wall_gap + 0.01, 1.2, sen[2]]);
+        }
+        // openings in the left side, matching the case slots
+        translate([vx - sheet - 1, vy + sen[1] - out_h, vz + out_u]) rotate([0, 90, 0]) cylinder(d=out_d, h=sheet + 2);
+        translate([vx - sheet - 1, vy + sen[1] - in_h - in_wh[1]/2, vz + in_u - in_wh[0]/2])
+            cube([sheet + 2, in_wh[1], in_wh[0]]);
     }
 }
 
-module sensor_mounts() {
-    // shelves under the two side edges of the sensor (its connector hangs between them)
-    ledge(-1, seal_h + 2.5, vy, vy + sen[1] - 1, vz - 1.6, 1.6);
-    ledge( 1, wr - (vx + sen[0]) + 2.5, vy, vy + sen[1] - 1, vz - 1.6, 1.6);
-    // front stops; the left one runs the full height and closes the air channels at the front
-    ledge(-1, seal_h + 2, vy - 1.4, vy, vz - 1.6, sen[2] + 1.6);
-    ledge( 1, wr - (vx + sen[0]) + 2, vy - 1.4, vy, vz - 0.01, 10);
-    ledge( 1, wr - (vx + sen[0]) + 2, vy - 1.4, vy, vz + sen[2] - 10, 10);
-    // seals: below the outlet, between outlet and inlets, above the inlets
-    for (u = [out_u - out_d/2 - 1.2, (out_u + out_d/2 + in_u - in_wh[0]/2)/2, in_u + in_wh[0]/2 + 1.7])
-        ledge(-1, seal_h + 0.05, vy, vy + sen[1], vz + u - 0.6, 1.2);
-    // crush ridges on the right wall press the sensor against the seals
-    for (u = [8, sen[2] - 12])
-        hull() {
-            translate([wr, vy + 3, vz + u]) cube([0.5, sen[1] - 6, 3]);
-            translate([vx + sen[0] - 0.1, vy + 5, vz + u + 1]) cube([0.1, sen[1] - 10, 1]);
-        }
+// ---------- clip legs ----------
+// side: 1 = leg under the top wall (barb up), -1 = on the floor (barb down)
+function leg_face(side) = side > 0 ? H - sw - 0.2 : floor_t + 0.2;   // leg's face toward the wall
+leg_tip = DP - plate_t - leg_len;
+
+module clip_leg(x, side) {
+    zf = leg_face(side);
+    translate([x - leg_w/2, 0, 0]) {
+        translate([0, leg_tip, side > 0 ? zf - leg_t : zf]) cube([leg_w, leg_len + 0.01, leg_t]);
+        // barb: sloped to slide in, steeper (but still releasable) to hold
+        translate([0, leg_tip, zf]) rotate([90, 0, 90]) linear_extrude(leg_w)
+            polygon([[0, 0], [1.3, side*barb], [1.8, side*barb], [2.4, 0], [2.4, -side*0.1], [0, -side*0.1]]);
+    }
+}
+module clip_notches() {
+    for (l = legs) {
+        zf = leg_face(l[1]);
+        translate([l[0] - leg_w/2 - 0.4, leg_tip - 0.2, l[1] > 0 ? zf : zf - barb - 0.15])
+            cube([leg_w + 0.8, 2.9, barb + 0.15]);
+    }
 }
 
 // two grooved posts standing on the floor hold the adapter board by its short edges
@@ -142,16 +181,6 @@ module air_slots() {
 }
 
 module shell() {
-    // The sensor mounts go in after the display cuts, which would otherwise slice through the seals.
-    // So the cap goes in turned sideways to pass them, then squares up into its seat.
-    difference() {
-        intersection() { outer(); sensor_mounts(); }
-        air_slots();
-        // the cap's own seat only (it stops short of the seals)
-        tilted() translate([0, ring_d, s_c]) rotate([-90, 0, 0]) cylinder(r=R_out + 0.4, h=cap_t + 0.3);
-        shadow_gap();
-        along_y(DP - plate_t, DP + 5) offset(r=-rebate) front2d();
-    }
     difference() {
         union() {
             difference() { outer(); cavity(); }
@@ -177,6 +206,7 @@ module shell() {
         translate([-plug_w/2, 3, -1]) cube([plug_w, 12, floor_t + 2]);
         translate([-groove[0]/2, 3, -1]) cube([groove[0], DP, groove[1] + 1]);
         air_slots();
+        clip_notches();
         shadow_gap();
         // seat for the rear plate
         along_y(DP - plate_t, DP + 5) offset(r=-rebate) front2d();
@@ -192,16 +222,10 @@ btn_s  = s_c + button_xy[1];
 btn_z  = btn_s*cos(st_tilt) - (DP - btn_s*sin(st_tilt))/cos(st_tilt)*sin(st_tilt);
 
 module back_plate() {
+    for (l = legs) clip_leg(l[0], l[1]);
+    cradle();
     difference() {
-        union() {
-            along_y(DP - plate_t, DP) offset(r=-rebate - plate_fit) front2d();
-            // closes the air channels at the back, and holds the sensor against its front stops
-            translate([wl + 0.15, vy + sen[1] + 0.05, vz - 1]) cube([seal_h + 1.8, 0.4, sen[2] + 1]);
-            translate([vx + sen[0] - 4, vy + sen[1] + 0.05, vz + 20]) cube([3, 0.4, 12]);
-            // friction bumps on the sides
-            for (sx = [-1, 1], z = [14, 80])
-                translate([sx*(W/2 - rebate - plate_fit - 0.45), DP - plate_t/2, z]) sphere(r=0.75, $fn=24);
-        }
+        along_y(DP - plate_t, DP) offset(r=-rebate - plate_fit) front2d();
         shadow_gap();
         along_y(DP - 10, DP + 5) {
             // warm air out at the top

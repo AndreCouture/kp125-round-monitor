@@ -114,7 +114,7 @@ At night the screen dims; the first touch only wakes it. It stays bright if tota
 
 ## 9. Print the stand
 
-**Air-quality station:** `stand/air_station.scad` is a closed case for the display with a SEN55 standing behind it (about 49 × 54 × 92 mm). Print the shell front face down, the rear plate outside face down and the cap flat; `air_station_flat.scad` is a wider layout with the sensor lying down, and `air_station_view.scad` shows the parts inside. **Neither has been test-printed yet.**
+**Air-quality station:** `stand/air_station.scad` is a closed case for the display with a SEN55 standing behind it (about 49 × 54 × 92 mm). Print the shell front face down, the rear plate outside face down and the cap flat; `air_station_flat.scad` is a wider layout with the sensor lying down, and `air_station_view.scad` shows the parts inside. A first print of the closed case showed that the sensor supports blocked the cap and the rear plate was loose; the sensor now sits in a cradle on the rear plate, which clips in with four legs. **That revision has not been printed yet.**
 
 - File: `stand/display_stand.scad` (OpenSCAD). Two versions share the same display ring and cap:
   - **Fixed stand:** `stand` (tilt set before printing with `tilt`, default 15°).

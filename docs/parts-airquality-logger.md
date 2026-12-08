@@ -91,7 +91,7 @@ Set the upload address and key, device name, temperature correction and printer 
 
 ### Enclosure
 
-- **Closed station (current design):** `stand/air_station.scad` holds the display and the SEN55, standing upright and breathing through the left side. Not test-printed yet; the adapter board size is not measured.
+- **Closed station (current design):** `stand/air_station.scad` holds the display and the SEN55, standing upright and breathing through the left side. The first print needed changes (cap blocked, loose rear plate); the revision is not printed yet. The adapter board size is not measured.
 - **Open wings on the hinged stand:** `display_stand.scad`'s `hinge_base` with `sensor_shelf = true` (the default).
 - **Separate bracket:** `sensor_mount` from `stand/airquality_enclosure.scad`.
 
