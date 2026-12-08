@@ -31,6 +31,10 @@
 #define KASA_PASS ""
 #endif
 
+// The TP-Link login in use; a sketch with its own settings points these elsewhere.
+static const char* kasaUser = KASA_USER;
+static const char* kasaPass = KASA_PASS;
+
 // ---------- legacy protocol ----------
 // "autokey" XOR obfuscation, initial key 171
 static void kasaEncrypt(const uint8_t* in, uint8_t* out, size_t n) {
@@ -145,7 +149,7 @@ static bool klapHandshake(const char* ip, KlapSession& s, String& err) {
   // Find which credentials (and KLAP version) the plug's hash was made with
   struct Cred { const char* u; const char* p; const char* label; };
   const Cred creds[] = {
-    {KASA_USER, KASA_PASS, "account"},
+    {kasaUser, kasaPass, "account"},
     {"", "", "blank"},
     {"kasa@tp-link.net", "kasaSetup", "kasa default"},
   };
@@ -156,7 +160,7 @@ static bool klapHandshake(const char* ip, KlapSession& s, String& err) {
     Bytes v2 = klapHash(MBEDTLS_MD_SHA256, cat({klapHash(MBEDTLS_MD_SHA1, c.u), klapHash(MBEDTLS_MD_SHA1, c.p)}));
     if (klapHash(MBEDTLS_MD_SHA256, cat({localSeed, remoteSeed, v2})) == serverHash) { authHash = v2; version = 2; used = c.label; break; }
   }
-  if (!version) { err = "KLAP auth failed: plug doesn't match KASA_USER/KASA_PASS (check secrets.h)"; return false; }
+  if (!version) { err = "KLAP auth failed: plug doesn't match the TP-Link login"; return false; }
 
   Bytes h2 = version == 1 ? klapHash(MBEDTLS_MD_SHA256, cat({remoteSeed, authHash}))
                           : klapHash(MBEDTLS_MD_SHA256, cat({remoteSeed, localSeed, authHash}));
@@ -287,7 +291,7 @@ static bool kasaReadUsage(const char* ip, KasaConn& c, KasaUsage& u, String& err
     return false;
   }
   String reply;
-  bool ok = c.proto == KasaConn::TPAP ? tpap::query(ip, KASA_USER, KASA_PASS, c.tpap, SMART_USAGE_CMD, reply, err)
+  bool ok = c.proto == KasaConn::TPAP ? tpap::query(ip, kasaUser, kasaPass, c.tpap, SMART_USAGE_CMD, reply, err)
                                       : klapQuery(ip, c.klap, SMART_USAGE_CMD, reply, err);
   if (!ok) return false;
   JsonDocument d;
@@ -312,7 +316,7 @@ static bool kasaReadDaily(const char* ip, KasaConn& c, time_t start, time_t end,
            "{\"method\":\"get_energy_data\",\"params\":{\"start_timestamp\":%lld,\"end_timestamp\":%lld,\"interval\":1440}}",
            (long long)start, (long long)end);
   String reply;
-  bool ok = c.proto == KasaConn::TPAP ? tpap::query(ip, KASA_USER, KASA_PASS, c.tpap, cmd, reply, err)
+  bool ok = c.proto == KasaConn::TPAP ? tpap::query(ip, kasaUser, kasaPass, c.tpap, cmd, reply, err)
                                       : klapQuery(ip, c.klap, cmd, reply, err);
   if (!ok) return false;
   JsonDocument d;
@@ -335,7 +339,7 @@ static bool kasaRawQuery(const char* ip, KasaConn& c, const char* json, String& 
   switch (c.proto) {
     case KasaConn::LEGACY: return legacyQuery(ip, json, reply, err) == 1;
     case KasaConn::KLAP:   return klapQuery(ip, c.klap, json, reply, err);
-    case KasaConn::TPAP:   return tpap::query(ip, KASA_USER, KASA_PASS, c.tpap, json, reply, err);
+    case KasaConn::TPAP:   return tpap::query(ip, kasaUser, kasaPass, c.tpap, json, reply, err);
     default:               err = "protocol not known yet (no successful poll)"; return false;
   }
 }
@@ -364,7 +368,7 @@ static bool kasaReadEnergy(const char* ip, KasaConn& c, KasaEnergy& e, String& e
       ok = klapQuery(ip, c.klap, c.smart ? SMART_ENERGY_CMD : IOT_ENERGY_CMD, reply, err);
       break;
     case KasaConn::TPAP:
-      ok = tpap::query(ip, KASA_USER, KASA_PASS, c.tpap, SMART_ENERGY_CMD, reply, err);
+      ok = tpap::query(ip, kasaUser, kasaPass, c.tpap, SMART_ENERGY_CMD, reply, err);
       break;
     default:
       ok = false;

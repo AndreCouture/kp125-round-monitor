@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 12113775 Canada Inc.
 
-// Copy this file to secrets.h (git-ignored) and fill in your values.
+// Optional: copy this file to secrets.h (git-ignored) to give the display starting values.
+// Without it, the display opens its setup hotspot; either way, change settings on its settings page.
 #pragma once
 
 #define WIFI_SSID "your-ssid"

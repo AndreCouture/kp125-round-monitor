@@ -6,6 +6,7 @@ Confirmed 2026-10-05 on the hardware: the panel stays black with the non-touch p
 - SoC ESP32-S3R2 (2 MB PSRAM), 16 MB external flash, CH343P USB-UART (UART0 on GPIO43/44), auto-download circuit.
 - Display: GC9A01A, 240×240 round IPS, 4-wire SPI up to 80 MHz, colour inversion on, active area Ø32.4 mm.
 - Touch: CST816S on I2C (addr 0x15). IMU: QMI8658 on the same I2C bus (0x6B).
+- Seen 2026-12-08: the touch chip reports phantom single-finger touches at (0,0), and repeated reads at an old position. The firmware drops points outside the round glass and, once the INT line (GPIO5) has been seen working, reads with no INT pulse behind them.
 - Battery: MX1.25 2-pin 3.7 V Li-ion; battery sense on GPIO1.
 
 | GPIO | Function |
