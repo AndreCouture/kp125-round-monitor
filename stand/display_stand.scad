@@ -10,13 +10,11 @@
 // dimension drawing / DXF for this board (wiki: ESP32-S3-Touch-LCD-1.28.zip), not calipers.
 // Print PART="fit_test" (a few-minute ring) before printing the full stand.
 //
-// hinge_base also carries an optional sensor_shelf (set sensor_shelf=false to omit): a vented
-// shelf for the air-quality add-on's SEN55 adapter + SCD41, unioned onto the base's right edge,
-// clear of the pivot cheeks. Added before this part's first print specifically so it didn't need
-// a separate bolt-on later — see docs/parts-airquality-logger.md. shelf_sen55_*/shelf_scd41_*
-// are unconfirmed placeholders, same as airquality_enclosure.scad's sensor_mount; measure with
-// calipers and tighten before trusting the fit. The fixed "stand" base is untouched (already
-// printed and working) — this only applies to hinge_base.
+// hinge_base also carries the air-quality add-on (set sensor_shelf=false to omit): a wing on the
+// right for the SEN55 sensor box and one on the left for its adapter board and the optional SCD41.
+// hinge_head has a slot at the top for the wires from the board's 12-pin connector.
+// The SEN55 size is the published one; the two board sizes are not checked with calipers.
+// The fixed "stand" base is untouched (already printed and working).
 
 PART = "both";       // "stand", "cap", "hinge_head", "hinge_base", "hinge_pin", "hinge_both" (preview),
                      // "fit_test", "fit_test_set" (clr 0.4/0.5/0.6 = 1/2/3 notches), or "both" (fixed-stand preview)
@@ -66,26 +64,26 @@ tie_slot     = [4.5, 2.0];   // slot length along the cable x width; fits ties u
 tie_span     = 11;           // slot-to-slot distance across the cable
 tie_groove   = 1.5;          // depth of the groove under the base
 
-// ---------- sensor shelf (optional, hinge_base only) ----------
-// Air-quality add-on (docs/parts-airquality-logger.md): a vented shelf unioned onto the hinged
-// base's right edge for the SEN55 adapter + SCD41, so they don't need a separate loose
-// sensor_mount part. Only on hinge_base — that's the version not printed yet; the fixed "stand"
-// base is already printed and working, left alone rather than redesigned around an unprinted part.
-// shelf_sen55_*/shelf_scd41_* are PLACEHOLDERS, same unconfirmed numbers as
-// stand/airquality_enclosure.scad's sensor_mount (no published dimension found for either board at
-// design time) — measure with calipers and tighten before trusting the fit.
+// ---------- air-quality add-on (hinge_base only) ----------
+// Everything is held by low L-shaped corners only, so no face of the sensor or boards is walled in
+// (the SEN55's fan needs its openings clear).
 sensor_shelf    = true;
-shelf_sen55_w   = 18;
-shelf_sen55_l   = 26;
-shelf_scd41_w   = 23;
-shelf_scd41_l   = 26;
-shelf_gap       = 4;     // gap between the two board slots
+sen55_box       = [43.6, 52.8, 22.3];  // SEN55 lying flat: x, y, height (published size)
+adapter_board   = [25.4, 17.8];        // Adafruit 5964 adapter: x, y (check with calipers)
+scd41_board     = [25.4, 23];          // optional CO2 board: x, y (check with calipers)
+sen55_fit       = 0.4;                 // gap around the sensor box
+board_fit       = 0.5;                 // gap around each small board
 shelf_wall      = 1.6;
-shelf_vent_w    = 2.5;   // vent slot width (airflow for the SEN55's fan)
-shelf_vent_pitch= 5;
-shelf_w  = shelf_sen55_w + shelf_scd41_w + shelf_gap + shelf_wall * 3;
-shelf_l  = max(shelf_sen55_l, shelf_scd41_l) + shelf_wall * 2;
-// shelf_y0 (needs hbase_d, defined further down in "hinged stand") is set there, not here.
+sen55_grip_h    = 6;                   // corner height around the sensor
+board_grip_h    = 3;                   // corner height around the boards
+grip_leg        = 7;                   // length of each corner leg
+shelf_vent_w    = 2.5;                 // floor vent slots under the sensor
+shelf_vent_pitch= 6;
+wing_r = sen55_box[0] + 2*sen55_fit + 2*shelf_wall;                          // right wing width
+wing_l = max(adapter_board[0], scd41_board[0]) + 2*board_fit + 2*shelf_wall; // left wing width
+
+// ---------- wire slot at the top of the hinged head ----------
+hdr_slot_w      = 16;    // the 12-pin plug is about 15 wide; its wires leave past the top edge
 
 // ---------- hinged stand (PART "hinge_head", "hinge_base", "hinge_pin", "hinge_both") ----------
 // The head (display ring + neck + two side ears) pivots between two cheeks on the base and clicks
@@ -109,7 +107,6 @@ det_angle    = -60;          // bump position around the axis (0 = toward the ba
 hbase_w      = 70;           // hinged base size
 hbase_d      = 58;
 pivot_y      = 18;           // pivot distance from the base's front edge
-shelf_y0     = (hbase_d - shelf_l) / 2;   // sensor shelf, centred on the base's depth
 
 $fn = 96;
 
@@ -245,6 +242,9 @@ module hinge_head() {
         translate([0, ring_d, head_drop]) rotate([-90, 0, 0]) cylinder(r=R_out + 0.4, h=100);
         // plug channel from the socket down between the ears, open at the back and the bottom
         translate([-plug_w/2, ch_y0, -ear_r - 1]) cube([plug_w, 100, head_drop + ear_r + 1]);
+        // slot through the top of the ring for the 12-pin plug and wires, from the PCB's back face
+        // to the open back (no support needed printing front face down)
+        translate([-hdr_slot_w/2, lip_t + pcb_back, head_drop + D/2 - 4]) cube([hdr_slot_w, ring_d, wall + 8]);
         // pivot holes (teardrop pointing +Y = up when the head prints front face down)
         translate([0, hy_p, 0]) hole_x(pin_d + pin_fit_ear, neck_w + 2, apex_y=true);
         // click-stop dimples on both ears' outer faces, one per tilt
@@ -271,35 +271,57 @@ module hinge_base() {
                 translate([sx * (cx + det_bump - det_proud), pivot_y + det_r * cos(det_angle), pivot_h + det_r * sin(det_angle)])
                     sphere(r=det_bump, $fn=24);
             }
-            if (sensor_shelf) sensor_shelf_solid(shelf_y0);
+            if (sensor_shelf) sensor_wings();
         }
         translate([0, pivot_y, pivot_h]) hole_x(pin_d + pin_fit_cheek, neck_w + 2*cheek_t + 4, apex_y=false);
-        base_corners(hbase_w, hbase_d);
+        if (!sensor_shelf) base_corners(hbase_w, hbase_d);
         if (tie_anchors) tie_cut(0, hbase_d - 12, along_x=false);           // cable runs out the back
         if (sensor_shelf) {
-            sensor_shelf_vents(shelf_y0);
-            // Zip-tie anchors: one pair holding each board onto the shelf, plus one more where the
-            // 4-wire tap crosses from the base's main area onto the shelf, so the run stays flush.
-            tie_cut(hbase_w/2 + shelf_wall + shelf_sen55_w/2, shelf_y0 + shelf_l/2, along_x = false);
-            tie_cut(hbase_w/2 + shelf_w - shelf_wall - shelf_scd41_w/2, shelf_y0 + shelf_l/2, along_x = false);
-            tie_cut(hbase_w/2 - 5, hbase_d/2, along_x = true);
+            sensor_vents();
+            // tie points where the sensor wires cross the base, one toward each wing
+            for (sx = [-1, 1]) tie_cut(sx * (hbase_w/2 - 8), hbase_d - 16, along_x = true);
         }
     }
 }
 
-// ---------- sensor shelf geometry (hinge_base only — see "sensor shelf" variables above) ----------
-// Floor slab, unioned onto the base's right edge (x = hbase_w/2 .. hbase_w/2 + shelf_w). Clear of
-// the pivot cheeks (which sit near the base's centre, not its outer edge) at any shelf_l this size.
-module sensor_shelf_solid(y0) {
-    translate([hbase_w/2, y0, 0]) cube([shelf_w, shelf_l, base_t]);
+// ---------- air-quality wings (hinge_base only) ----------
+// Four L-shaped corners around a w x l footprint whose lower-left inner corner is at (x, y)
+module corners(x, y, w, l, h) {
+    translate([x, y, base_t - 0.01])
+        difference() {
+            translate([-shelf_wall, -shelf_wall, 0]) cube([w + 2*shelf_wall, l + 2*shelf_wall, h]);
+            translate([0, 0, -1]) cube([w, l, h + 2]);
+            translate([grip_leg, -shelf_wall - 1, -1]) cube([w - 2*grip_leg, l + 2*shelf_wall + 2, h + 2]);
+            translate([-shelf_wall - 1, grip_leg, -1]) cube([w + 2*shelf_wall + 2, l - 2*grip_leg, h + 2]);
+        }
 }
 
-// Vent slots through the shelf floor — airflow matters more here than a snug pocket, same
-// reasoning as airquality_enclosure.scad's sensor_mount.
-module sensor_shelf_vents(y0) {
-    for (x = [hbase_w/2 + 4 : shelf_vent_pitch : hbase_w/2 + shelf_w - 4])
-        translate([x, y0 + shelf_l/2, -1])
-            cube([shelf_vent_w, shelf_l - 6, base_t + 2], center = true);
+sen55_x = hbase_w/2 + shelf_wall;
+sen55_y = (hbase_d - sen55_box[1] - 2*sen55_fit) / 2;
+left_x  = -hbase_w/2 - wing_l + shelf_wall;
+adapter_y = 6;
+scd41_y   = adapter_y + adapter_board[1] + 2*board_fit + 6;
+
+module sensor_wings() {
+    translate([-hbase_w/2 - wing_l, 0, 0]) cube([wing_l + 0.01, hbase_d, base_t]);
+    translate([hbase_w/2 - 0.01, 0, 0]) cube([wing_r + 0.01, hbase_d, base_t]);
+    corners(sen55_x, sen55_y, sen55_box[0] + 2*sen55_fit, sen55_box[1] + 2*sen55_fit, sen55_grip_h);
+    corners(left_x, adapter_y, adapter_board[0] + 2*board_fit, adapter_board[1] + 2*board_fit, board_grip_h);
+    corners(left_x, scd41_y, scd41_board[0] + 2*board_fit, scd41_board[1] + 2*board_fit, board_grip_h);
+}
+
+module sensor_vents() {
+    for (x = [sen55_x + 6 : shelf_vent_pitch : sen55_x + sen55_box[0] - 6])
+        translate([x, sen55_y + 8, -1]) cube([shelf_vent_w, sen55_box[1] - 16, base_t + 2]);
+}
+
+// Stand-ins for the sensor and boards, for the preview only
+module sensor_ghosts() {
+    color("black") translate([sen55_x + sen55_fit, sen55_y + sen55_fit, base_t]) cube(sen55_box);
+    color("darkgreen") translate([left_x + board_fit, adapter_y + board_fit, base_t])
+        cube([adapter_board[0], adapter_board[1], 4]);
+    color("teal") translate([left_x + board_fit, scd41_y + board_fit, base_t])
+        cube([scd41_board[0], scd41_board[1], 4]);
 }
 
 // Pivot pin: snug in the cheek, turns in the ear, stops before the cable channel. Print two.
@@ -312,6 +334,7 @@ module hinge_pin() {
 
 module hinge_assembled(t) {
     color("dimgray") hinge_base();
+    if (sensor_shelf) sensor_ghosts();
     color("slategray") translate([0, pivot_y, pivot_h]) rotate([-t, 0, 0]) translate([0, -hy_p, 0]) {
         hinge_head();
         color("steelblue") translate([0, ring_d + cap_t, head_drop]) rotate([90, 0, 0]) cap();
@@ -341,6 +364,12 @@ foot_angles = [160, 25, 340, 210];
 foot_trim   = [0.5, 0, 0, 0.5];   // per foot, shorter by this much: on the owner's board the two feet on the
                                   // right (seen from the back) held the cap 0.5 mm proud on that side
 
+// Optional holes through the cap plate to press BOOT and RESET with a toothpick. Button centres are
+// estimated from a photo of the board (about 1 mm accuracy), so the holes are generous.
+button_holes = false;
+button_xy    = [11, 11.7];   // from the board centre: +/- x, y toward the top
+button_hole  = [5.5, 7];     // width, height
+
 module cap() {
     // Cap coords: +Y = top of the display, spigot points +Z (toward the board).
     foot_h = stack_t - pcb_back + foot_load;          // spigot face -> PCB back, plus preload
@@ -366,6 +395,10 @@ module cap() {
         for (i = [-2:2]) translate([i*5 - 1, -10, -1]) cube([2, 20, cap_t + 2]);
         // bottom: clear the USB socket
         translate([-plug_w/2, -R_out - 1, cap_t]) cube([plug_w, 8, spig + 1]);
+        if (button_holes) for (sx = [-1, 1])          // plate only: spigot and ribs stay whole
+            translate([sx*button_xy[0], button_xy[1], -1]) hull()
+                for (dy = [-1, 1]) translate([0, dy*(button_hole[1] - button_hole[0])/2, 0])
+                    cylinder(d=button_hole[0], h=cap_t + 1.01);
         // top: notch for the 12-pin cable
         if (hdr_notch > 0) translate([-hdr_notch/2, D/2 - 6, -1]) cube([hdr_notch, 10, cap_t + spig + 2]);
     }
@@ -415,6 +448,8 @@ if (PART == "stand") {
     for (sx = [-1, 1]) translate([sx * 6, 0, 0]) hinge_pin();   // two pins, head down
 } else if (PART == "hinge_both") {
     hinge_assembled(hinge_show);
+} else if (PART == "none") {
+    // included by another file (air_station.scad): output nothing
 } else {
     color("dimgray") stand_world();
     color("steelblue") rotate([-tilt, 0, 0]) translate([0, ring_d + cap_t, cz]) rotate([90, 0, 0]) cap();

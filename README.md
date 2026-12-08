@@ -9,6 +9,7 @@ A round touch display on your desk that shows live electricity use from TP-Link 
 - Task meters (all plugs or one plug): press and hold to start; energy, cost, time, average and max; they survive reboots.
 - Today, this month and a 7-day history, with an estimated cost from your electricity rate.
 - A 24-hour desk clock page, night dimming with touch to wake, and a battery voltage readout when a Li-ion is connected.
+- A built-in settings page, opened by holding the screen and scanning a QR code; first setup works through the display's own hotspot.
 - Talks to the plugs locally, no cloud: Kasa KP125M over TPAP (TP-Link's newer encrypted protocol, with a device certificate check), plus legacy Kasa and KLAP.
 
 ## Parts
@@ -38,11 +39,10 @@ To ask for a quote, [open an issue](https://github.com/AndreCouture/kp125-round-
 
 1. Set up the plugs in the Kasa app on 2.4 GHz Wi-Fi and give each a DHCP reservation.
 2. Install `arduino-cli` with "esp32 by Espressif" 3.x and the libraries LovyanGFX and ArduinoJson.
-3. In `firmware/kp125_round_display`, copy `secrets.example.h` to `secrets.h` and fill in Wi-Fi, your TP-Link account and the plug IPs.
-4. Set `MAX_W` and `RATE_PER_KWH` at the top of `kp125_round_display.ino`.
-5. Flash it with FQBN `esp32:esp32:esp32s3:FlashSize=16M,PSRAM=enabled`.
-6. Print a stand from `stand/display_stand.scad`: the fixed `stand`, or the hinged `hinge_head` + `hinge_base` + `hinge_pin`, plus the shared `cap` (`fit_test_set` first).
-7. After cloning, run `git config core.hooksPath .githooks` so credentials can't be committed.
+3. Flash `firmware/kp125_round_display` with FQBN `esp32:esp32:esp32s3:FlashSize=16M,PSRAM=enabled`.
+4. Scan the QR codes on the screen to join its hotspot and open the settings page; enter your Wi-Fi, TP-Link login and plugs ([details](docs/setup.md#5-first-setup-and-secretsh)).
+5. Print a stand from `stand/display_stand.scad`: the fixed `stand`, or the hinged `hinge_head` + `hinge_base` + `hinge_pin`, plus the shared `cap` (`fit_test_set` first).
+6. After cloning, run `git config core.hooksPath .githooks` so credentials can't be committed.
 
 ## Documentation
 
@@ -57,6 +57,7 @@ To ask for a quote, [open an issue](https://github.com/AndreCouture/kp125-round-
 firmware/kp125_round_display/   the display firmware (main sketch)
 firmware/kp125_monitor/         serial-only plug reader, useful for testing plugs
 stand/display_stand.scad        parametric desk stand and back cap (OpenSCAD)
+stand/air_station.scad          closed case with the optional air-quality sensor (not yet printed)
 tools/make_vlw.py               generates the display fonts
 docs/                           guides and notes
 ```

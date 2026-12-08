@@ -27,7 +27,7 @@ The firmware picks the protocol for each plug automatically on first contact. Mu
 
 1. Set each plug up in the Kasa app on a **2.4 GHz** Wi-Fi network. Note the TP-Link account email and password: KP125M plugs need them for local access.
 2. In your router, give each plug a **DHCP reservation** so its IP address never changes.
-3. The display must be on a network that can reach the plugs (for example the same IoT Wi-Fi).
+3. The display must be on a network that can reach the plugs (for example the same IoT Wi-Fi). **If the plugs are on a separate network**, the router must allow the display to open TCP connections to them on ports **80** and **9999**, and allow the replies back. The plugs do not need to be able to start connections to the display. Give the display a fixed address too. Always use the plug's own address, not that of the device plugged into it.
 4. Optional: Kasa app → Me → Settings → **Third Party Compatibility**. On KP125M firmware 1.4.1 this did not change the protocol, and the firmware does not need it.
 
 ## 4. Install the toolchain
@@ -40,9 +40,11 @@ The firmware picks the protocol for each plug automatically on first contact. Mu
   git config core.hooksPath .githooks
   ```
 
-## 5. Configure `secrets.h`
+## 5. First setup and `secrets.h`
 
-Each sketch folder (`firmware/kp125_round_display` and `firmware/kp125_monitor`) needs its own `secrets.h`, copied from `secrets.example.h`. It is git-ignored; never commit it.
+**Without `secrets.h`** (the normal way): flash the firmware, and the display opens its own password-protected hotspot, `KP125-XXXX`. Scan the QR code on the screen to join it, then scan the second one to open the settings page, and enter your Wi-Fi, TP-Link login and plugs.
+
+**With `secrets.h`** (optional): copy `secrets.example.h` to `secrets.h` to give the display starting values. They apply until you save something from the settings page. The file is git-ignored; never commit it. `firmware/kp125_monitor` still needs its own.
 
 ```c
 #define WIFI_SSID "your-ssid"
@@ -58,26 +60,29 @@ Each sketch folder (`firmware/kp125_round_display` and `firmware/kp125_monitor`)
   {"Fridge", "192.168.1.51"},
 ```
 
-- Labels are shown on screen.
-- The Wi-Fi must be 2.4 GHz.
-- Credentials are compiled into the firmware and stored in the board's flash in plain text (see [Security notes](#11-security-notes)).
+The Wi-Fi must be 2.4 GHz.
 
 ## 6. Settings
 
-They are at the top of `firmware/kp125_round_display/kp125_round_display.ino`; change them and re-flash.
+Settings are changed on a web page served by the display and saved in its flash, with no re-flashing.
 
-| Setting | Default | Meaning |
-| :--- | :--- | :--- |
-| `MAX_W` | `1440` | Gauge full scale and "W left" headroom. 1440 = 15 A × 120 V × 80 % continuous load. |
-| `RATE_PER_KWH` | `0.11142` | Your electricity rate per kWh for the cost estimate; `0` hides cost. Energy only: no delivery, fixed charges or tax. |
-| `CURRENCY` | `"$"` | Shown before costs. |
-| `TZ_INFO` | `"EST5EDT,M3.2.0,M11.1.0"` | POSIX time zone; used for midnight resets, night dimming and daily history. |
-| `NTP_SERVER1` / `NTP_SERVER2` | `"pool.ntp.org"` / `"time.google.com"` | Time servers (both are asked). The time is required before the plugs' certificates can be checked. To run without internet, set the first to a LAN NTP server such as your router's IP and keep a public one second as a fallback. Also in `kp125_monitor.ino`. |
-| `NIGHT_FROM` / `NIGHT_TO` | `22` / `7` | Night dimming window in local hours (may wrap midnight; equal values = never dim). Can also be set at build time, e.g. `-DNIGHT_FROM=12 -DNIGHT_TO=14`, to test during the day. |
-| `DAY_BRIGHTNESS` / `NIGHT_BRIGHTNESS` | `255` / `12` | Backlight levels 0–255; `0` turns the screen off at night. |
-| `WAKE_MS` | `30000` | How long a touch keeps the screen bright at night. |
-| `POLL_MS` | `3000` | How often each plug is read. |
-| `PAGE_TIMEOUT_MS` | `20000` | TODAY, MONTH and 7 DAYS return to the gauge after this long without a touch. |
+- **Open:** hold a finger on the screen for 3 seconds, on any page except TASK (there, holding resets the meter).
+- **Sign in:** scan the QR code with your phone and the page opens already signed in. On a computer, type the address and the 6-digit code shown with it.
+- **Close:** hold the screen for 2 seconds. It also closes by itself 10 minutes after opening, and after five wrong codes.
+- **No Wi-Fi:** if the display is not connected when you open it, it uses its hotspot instead. The plug **Test** button does not work there.
+- **Save and restart** applies the changes. Task meters start over if the plug list changes.
+
+| Section | Settings |
+| :--- | :--- |
+| Wi-Fi | Network name and password |
+| Smart plugs | TP-Link login; up to 8 plugs (name of up to 12 characters, IP address), each with a **Test** button |
+| Screen | Which pages show, home page, time before TODAY, MONTH and 7 DAYS return home, day and night brightness, night hours |
+| Power | Gauge maximum (default 1440 W = 15 A × 120 V × 80 %), price per kWh (0 hides cost), currency, time zone, time server |
+| Air quality (air builds only) | Temperature correction, upload address and key, device name, printer plug |
+
+Saved passwords and keys are never shown again: leave a field blank to keep it. A new Wi-Fi name, TP-Link email or upload address needs its password or key entered again. Cost is energy only: no delivery, fixed charges or tax. The time must be set before the plugs' certificates can be checked; without internet access, use a LAN time server such as your router.
+
+A few build-time constants remain at the top of `kp125_round_display.ino`: `POLL_MS` (how often each plug is read, 3000) and `WAKE_MS` (how long a touch keeps the screen bright at night, 30000).
 
 ## 7. Flash and first boot
 
@@ -92,7 +97,7 @@ They are at the top of `firmware/kp125_round_display/kp125_round_display.ino`; c
 
 ## 8. Using the display
 
-**Gestures:** tap or swipe right = next page · swipe left = previous page · swipe up/down = change plug or meter where a page has several · press and hold = reset (TASK page). The dot row at the bottom, with ◀ ▶ at its ends, shows the page; a vertical dot column on the right, with ▲ ▼, means that page has a swipe up/down choice and shows which one is selected.
+**Gestures:** tap or swipe right = next page · swipe left = previous page · swipe up/down = change plug or meter where a page has several · press and hold = reset on TASK (1.2 s), or open the settings elsewhere (3 s). The dot row at the bottom, with ◀ ▶ at its ends, shows the page; a vertical dot column on the right, with ▲ ▼, means that page has a swipe up/down choice and shows which one is selected.
 
 | Page | Shows |
 | :--- | :--- |
@@ -108,6 +113,8 @@ At night the screen dims; the first touch only wakes it. It stays bright if tota
 **Battery:** if a 1-cell Li-ion is plugged into the board's MX1.25 connector, the gauge page shows its voltage and an approximate charge icon at the top. Without a battery nothing is shown (the board reads about 4.8 V there, which no Li-ion reaches). The charge level is a rough estimate from the voltage and reads high while charging.
 
 ## 9. Print the stand
+
+**Air-quality station:** `stand/air_station.scad` is a closed case for the display with a SEN55 standing behind it (about 49 × 54 × 92 mm). Print the shell front face down, the rear plate outside face down and the cap flat; `air_station_flat.scad` is a wider layout with the sensor lying down, and `air_station_view.scad` shows the parts inside. **Neither has been test-printed yet.**
 
 - File: `stand/display_stand.scad` (OpenSCAD). Two versions share the same display ring and cap:
   - **Fixed stand:** `stand` (tilt set before printing with `tilt`, default 15°).
@@ -131,14 +138,18 @@ At night the screen dims; the first touch only wakes it. It stays bright if tota
 | Symptom | Cause / fix |
 | :--- | :--- |
 | Screen stays black | Non-touch board. This firmware is for the touch version (backlight GPIO2, reset GPIO14). |
-| `TPAP waiting for NTP time` | The board can't reach `NTP_SERVER1` or `NTP_SERVER2` yet. Check internet access, or point `NTP_SERVER1` at a LAN NTP server (e.g. your router). |
-| `plug confirmation mismatch (wrong KASA_PASS?)` | `KASA_USER` / `KASA_PASS` don't match the TP-Link account the plugs belong to. |
+| `TPAP waiting for NTP time` | The clock is not set yet; this is normal for a few seconds after start-up. If it stays, check internet access or set the time server to a LAN one. |
+| `plug confirmation mismatch (wrong KASA_PASS?)` | The TP-Link login doesn't match the account the plugs belong to. |
 | `backing off after N failed login(s)` | Repeated login failures: the firmware waits 3 s, doubling to 5 min, between attempts so the plug isn't flooded. |
-| `port 9999 timed out` | Wrong IP, plug offline, or the display is on a network that can't reach the plug. |
+| `port 9999 timed out` | Wrong IP, plug offline, or the display is on a network that can't reach the plug (see [Prepare the plugs](#3-prepare-the-plugs)). |
+| Pages change or the settings close by themselves | Stray readings from the touch chip. The firmware ignores impossible points and reads with no signal on the touch interrupt line; the serial log (115200) prints every touch it acts on. |
+| `/dev/cu.*` does not list the board | A charge-only USB cable lights the screen but carries no data. |
 | A 7 DAYS bar shows `-` | That day's history couldn't be read yet; it retries every 2 minutes. `--` instead of bars means the plug has no daily history (legacy protocol). |
 
 ## 11. Security notes
 
-- Credentials live only in `secrets.h`, which is git-ignored; the pre-commit hook refuses commits containing them.
+- Credentials are entered on the settings page or come from `secrets.h`, which is git-ignored; the pre-commit hook refuses commits containing them.
+- **The settings page uses plain HTTP, not HTTPS.** Someone already on the same network could read a password while you type and send it, so use it on a network you trust.
+- The page is off until opened by touching the screen, asks for a one-time code, and never sends saved passwords or keys back.
 - Anyone with physical access to the board can read the credentials from flash. ESP32 flash encryption would prevent that but is a permanent change to the chip, so it is not enabled.
 - TPAP plugs are checked against TP-Link's root certificate before any data is trusted.

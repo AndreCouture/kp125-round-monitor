@@ -22,11 +22,19 @@ behind `ENABLE_AIR_QUALITY` so it does nothing unless you turn it on.
 | Sensirion **SEN55-SDN-T** (bare module) | PM1.0/2.5/4.0/10, VOC index, NOx index, temp, humidity | [DigiKey.ca](https://www.digikey.ca/en/products/detail/sensirion-ag/SEN55-SDN-T/16342756) | ~$49 |
 | Adafruit **SEN54/SEN55 Adapter Breakout** (PID 5964) | Converts the SEN55's JST-GH connector to plain pins, **and** boosts whatever you feed it (3.3–5V) up to a clean 5V/100mA for the SEN55's fan — this is why it's worth keeping even without STEMMA QT elsewhere | [Adafruit](https://www.adafruit.com/product/5964) or DigiKey (search "Adafruit 5964") | ~$8 |
 | Sensirion **SCD-41** breakout, *optional* (CO2) | Adafruit's (PID 5190) is the known-good one; a cheaper generic breakout works too if it exposes plain I2C pins | [Adafruit](https://www.adafruit.com/product/5190) | ~$55, or less generic |
-| JST-GH 1.0mm 6-pin to loose-wire pigtail cable | Comes with most Sensirion eval boards; buy separately if not included with the SEN55 | any Sensirion/Adafruit reseller | ~$3–5 |
-| A short length of wire + a connector matching the board's 12-pin SH1.0 cable (or just splice in) | Taps `3V3`, `GND`, `GPIO17` (SDA), `GPIO18` (SCL) off the existing cable | any electronics shop | ~$3 |
+| JST-GH **1.25mm** 6-pin to loose-wire pigtail cable (e.g. Adafruit PID 5754) | Connects the bare SEN55 to its adapter. Note the pitch: **1.25mm (GH)**, not the 1.0mm (SH) of the board's own 12-pin cable — different, incompatible connector families despite the similar name | any Sensirion/Adafruit reseller, or any generic "JST GH 1.25mm 6-pin" cable (common, not Sensirion-specific) | ~$1–5 |
+| ~~A short length of wire + a connector matching the board's 12-pin SH1.0 cable~~ | **Already on hand** — the board ships with exactly this: a JST-SH 1.0mm 12-pin pigtail, one end matching the board's connector, the other broken out into individual colour-coded jumper leads. Confirmed by photo 2026-11-16 (12 contacts, matches the connector). | — | $0 |
 
-**Total: ~$60 CAD without CO2, ~$115 CAD with it** — no second MCU, no second
-enclosure box.
+**Total: ~$57 CAD without CO2, ~$112 CAD with it** — no second MCU, no second
+enclosure box, and the board-side cable is already in hand.
+
+**Sourcing note (2026-11-16):** Adafruit's own 1.25mm 6-pin cable (PID 5754,
+DigiKey part 1528-5754-ND) was on backorder at DigiKey, and already past its
+own estimate — "1 past due; estimated in-stock on 04-Nov-2026" showing in a
+cart 12 days after that date, with no updated ETA. Don't wait on that
+specific order. It's a common, non-Sensirion-specific connector — a generic
+"JST GH 1.25mm 6-pin" cable from any other electronics reseller (Amazon,
+AliExpress, a local hobby shop) works the same.
 
 ### Wiring
 
@@ -35,6 +43,17 @@ The board's 12-pin cable, pin by pin (confirmed from the schematic):
 1: GND   2: VSYS   3: RUN/RESET   4: BOOT/GPIO0   5: GND   6: ADC_AVDD/3V3
 7: GPIO15   8: GPIO16   9: GPIO17   10: GPIO18   11: GPIO21   12: GPIO33
 ```
+
+**Wire colours are not documented anywhere** — checked Waveshare's own
+pinout page and its diagram; neither lists colours for the bundled cable,
+and generic JST-SH pigtails don't follow one universal convention. Before
+wiring anything, confirm which coloured wire is which pin with a
+multimeter continuity check (board powered off): probe one pin on the
+board's connector against each jumper end until you find the match, for
+all four pins you need. Wiring 3V3 into a GPIO pin by mistake can damage
+the sensor or the board.
+
+On the cable that came with one board (check yours, colours can differ), counting from the BOOT side: grey 12, purple 11, blue 10 (SCL), green 9 (SDA), orange 8, brown 7, red 6 (3V3), black 5 (GND), yellow 4, green 3, red 2, black 1.
 
 1. Power the SEN55 adapter from pin **6 (3V3)** and **5 or 1 (GND)**. The
    adapter's own boost converter handles the SEN55 fan's 5V need — this is
@@ -64,43 +83,17 @@ with air quality on, comfortable headroom. Building *without*
 `ENABLE_AIR_QUALITY` doesn't need this change (90% of the default 1.3MB
 partition, same as before this feature existed).
 
-In `secrets.h`, add:
-```c
-#define NAS_INGEST_URL "http://ds923plus:8787/ingest"
-#define NAS_API_KEY    "<same value as tools/airquality-receiver's .env>"
-#define AIR_DEVICE_ID  "printroom1"
-```
-And make sure `AIR_PRINTER_PLUG_NAME` (near the top of the sketch) matches
-the exact name you gave the printer's plug in `PLUGS_INIT` — the firmware
-reads that plug's already-polled wattage rather than opening a second TPAP
-session to the same plug.
+Set the upload address and key, device name, temperature correction and printer plug on the display's settings page (or give starting values in `secrets.h`). A blank upload address means no upload. The receiver in `tools/airquality-receiver/` must have the same key. The firmware reads the printer plug's already-polled wattage rather than opening a second session to it.
 
-**Verified:** compiled clean both ways — `ENABLE_AIR_QUALITY` left at its
-default (0, real `secrets.h` untouched, 90% flash on the default partition,
-unaffected) and set to 1 (isolated test copy, placeholder `secrets.h`, 42%
-flash on the `app3M_fat9M_16MB` partition). Caught and fixed two real bugs
-along the way: an Arduino auto-prototype ordering issue (the `AirSample`
-struct had to move before `rgb()` — the actual first function in the whole
-file, not `readPlug()` as first assumed) and the partition overflow above.
-**Not yet wired to real sensors or run with the feature actually on.**
+**Verified on hardware (2026-12-07):** the SEN55 reads, the display has an AIR page, and rows reach the receiver; rows that cannot be sent are queued in flash and sent later. The SCD41 has not been fitted. The VOC and NOx indexes read 0 for about the first minute.
+
+**What the sensor can and cannot tell you:** the SEN55 detects particles from about 0.3 um, while many particles from 3D printing are smaller, and its VOC figure is a relative index, not a concentration. Treat it as a trend monitor, not a safety meter. CO2 says little about printing.
 
 ### Enclosure
 
-Two ways to mount the sensors, no second box either way since it's the same
-board:
-
-- **Built into the stand (recommended, if printing the hinged version for
-  the first time):** `display_stand.scad`'s `hinge_base` now carries an
-  optional vented `sensor_shelf` on its own — set `sensor_shelf = true`
-  (the default). One printed base, no separate part. Only applies to
-  `hinge_base`; the fixed `stand` base is already printed and left alone.
-- **Separate bracket (for a stand already printed):** `sensor_mount` from
-  `stand/airquality_enclosure.scad` — zip-tie it near the existing stand
-  instead of reprinting the base.
-
-Either way: `sen55_adapter_*`/`scd41_board_*` (or `shelf_sen55_*`/
-`shelf_scd41_*` in the stand) are unconfirmed placeholders — measure with
-calipers and tighten before trusting the fit.
+- **Closed station (current design):** `stand/air_station.scad` holds the display and the SEN55, standing upright and breathing through the left side. Not test-printed yet; the adapter board size is not measured.
+- **Open wings on the hinged stand:** `display_stand.scad`'s `hinge_base` with `sensor_shelf = true` (the default).
+- **Separate bracket:** `sensor_mount` from `stand/airquality_enclosure.scad`.
 
 ## Option B: Standalone second ESP32
 

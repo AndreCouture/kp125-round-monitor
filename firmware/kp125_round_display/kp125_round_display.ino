@@ -7,14 +7,17 @@
 // with "W left" headroom, or one plug with its volts and amps (swipe up/down: ALL / each plug).
 // The vertical dots on the right show ALL then each plug, green online / red offline; the larger one is shown.
 // Tap or swipe right for the next page, swipe left for the previous one:
+//   AIR   - (ENABLE_AIR_QUALITY builds) PM2.5, PM1/4/10, VOC, NOx, temperature, humidity; no timeout
 //   TASK  - task meters (all plugs, and one per plug: swipe up/down to pick); hold HOLD_MS to
 //           reset the shown one. Each counts energy, time, avg and max, and survives reboots.
 //   TODAY - kWh, peak/low power;  MONTH - kWh, per plug
 //   7 DAYS - daily kWh bars from the plugs' own history (swipe up/down: all plugs / each plug)
 //   CLOCK - 24-hour time, date and total power (one swipe left from the gauge; no timeout)
-// TODAY, MONTH and 7 DAYS return to the gauge after PAGE_TIMEOUT_MS without a touch.
+// TODAY, MONTH and 7 DAYS return to the home page after a while without a touch.
 // The backlight dims to NIGHT_BRIGHTNESS between NIGHT_FROM_H and NIGHT_TO_H; a touch wakes it.
 // With a Li-ion connected, the gauge page shows its voltage and an approximate charge icon.
+// Hold a finger on the screen for SETTINGS_HOLD_MS (not on TASK) to open the settings page; it
+// shows a QR code (or the web address and a one-time code). Hold again to close it. See portal.h.
 //
 // Libraries (Arduino Library Manager):
 //   - LovyanGFX (by lovyan03)
@@ -59,13 +62,14 @@ struct AirSample {
 };
 #endif
 
-// Wi-Fi credentials and plug list live in secrets.h (git-ignored)
+// Settings are changed from the settings page and kept in flash. secrets.h (git-ignored) is
+// optional: it only provides starting values. Without it the display opens its setup hotspot.
 #if __has_include("secrets.h")
 #include "secrets.h"
-#else
-#error "Copy secrets.example.h to secrets.h and fill in your Wi-Fi and plug IPs"
 #endif
-#include "kasa.h"   // after secrets.h: uses KASA_USER / KASA_PASS
+#include "kasa.h"       // after secrets.h
+#include "settings.h"
+#include "portal.h"
 
 // 1 = fake readings, to check the screen layout without reachable plugs.
 // Build with --build-property "compiler.cpp.extra_flags=-DDEMO_MODE=1" to avoid editing.
@@ -73,52 +77,36 @@ struct AirSample {
 #define DEMO_MODE 0
 #endif
 
-// ---------------- your settings ----------------
-struct PlugCfg { const char* name; const char* ip; };
-const PlugCfg PLUGS[] = { PLUGS_INIT };   // up to ~10 fit the status dots
-const size_t N_PLUGS = sizeof(PLUGS) / sizeof(PLUGS[0]);
-
-const float    MAX_W        = 1440;   // gauge full-scale: 15 A x 120 V x 80% continuous-load limit
-// Night dimming (local time, TZ_INFO): the window may wrap midnight; equal hours = never dim.
+// ---------------- settings ----------------
+// Changed from the settings page (see settings.h for the defaults); these names just refer to them.
+PlugCfg (&PLUGS)[MAX_PLUGS] = cfg.plugs;
+size_t N_PLUGS = 0, N_TASKS = 1;         // set in setup() once the settings are loaded
+float& MAX_W = cfg.maxW;                 // gauge full-scale
+// Night dimming (local time): the window may wrap midnight; equal hours = never dim.
 // A touch wakes the screen for WAKE_MS; above MAX_W it stays bright so an overload is visible.
-// (Test it any time of day by building with -DNIGHT_FROM=<hour> -DNIGHT_TO=<hour>.)
-#ifndef NIGHT_FROM
-#define NIGHT_FROM 22
-#endif
-#ifndef NIGHT_TO
-#define NIGHT_TO 7
-#endif
-const uint8_t  NIGHT_FROM_H = NIGHT_FROM, NIGHT_TO_H = NIGHT_TO;
-const uint8_t  DAY_BRIGHTNESS = 255, NIGHT_BRIGHTNESS = 12;   // backlight PWM 0..255 (0 = off)
+uint8_t &NIGHT_FROM_H = cfg.nightFrom, &NIGHT_TO_H = cfg.nightTo;
+uint8_t &DAY_BRIGHTNESS = cfg.dayBright, &NIGHT_BRIGHTNESS = cfg.nightBright;   // backlight PWM 0..255
 const uint32_t WAKE_MS      = 30000;
 // Estimated cost = kWh x RATE_PER_KWH: energy only (no delivery, fixed charges or tax). 0 hides it.
-const float    RATE_PER_KWH = 0.11142;  // flat rate in CURRENCY per kWh (11.142 cents/kWh)
-const char*    CURRENCY     = "$";
+float& RATE_PER_KWH = cfg.rate;
+const char* CURRENCY = cfg.currency;
 const uint32_t POLL_MS      = 3000;   // plug polling interval
 const uint32_t USAGE_MS     = 60000;  // how often to fetch today's/month's kWh from the plugs
 const uint32_t HISTORY_MS   = 30UL * 60000;   // how often to refresh the 7-day history
 const uint32_t HISTORY_RETRY_MS = 120000;     // retry sooner after a failed history fetch
-const uint32_t PAGE_TIMEOUT_MS = 20000;   // back to the gauge after this long without a touch
-// Local time zone (POSIX TZ) for the daily peak/low reset at midnight; plugs report America/Toronto
-const char*    TZ_INFO      = "EST5EDT,M3.2.0,M11.1.0";
-// Time servers (SNTP asks both). The clock is required: TPAP checks the plugs' certificate dates and
-// refuses to connect until it is set. To run without internet, put a LAN NTP server first (e.g. your
-// router's IP, e.g. "192.168.1.1") and keep a public one second as a fallback.
-const char*    NTP_SERVER1  = "pool.ntp.org";
+// The clock is required: TPAP checks the plugs' certificate dates and refuses to connect until it
+// is set. To run without internet, set the time server to a LAN NTP server (e.g. your router).
 const char*    NTP_SERVER2  = "time.google.com";
 // ------------------------------------------------
 
 #if ENABLE_AIR_QUALITY
 // ---------- air quality (ENABLE_AIR_QUALITY only) ----------
-// Which entry in PLUGS[] above is the printer, so each air sample carries its wattage for free —
-// no second TPAP session, this just reads what pollTask() already fetched. Must match PLUGS_INIT's
-// name for that plug exactly.
-const char*    AIR_PRINTER_PLUG_NAME = "Bambu";
 const uint32_t AIR_SAMPLE_MS = 15000;
 const uint32_t AIR_FLUSH_MS  = 20000;
 const size_t   AIR_MAX_QUEUE_LINES_PER_FLUSH = 20;
 const char*    AIR_QUEUE_PATH = "/air_queue.csv";
-// NAS_INGEST_URL / NAS_API_KEY / AIR_DEVICE_ID live in secrets.h, same as WIFI_SSID etc.
+const size_t   AIR_QUEUE_MAX_BYTES = 8UL * 1024 * 1024;   // of the 9.9 MB partition; newer rows are dropped past this
+const long long AIR_MIN_VALID_TS = 1700000000LL;          // anything older means the clock was not set yet
 #endif
 // ------------------------------------------------
 
@@ -134,6 +122,7 @@ const char*    AIR_QUEUE_PATH = "/air_queue.csv";
 #define TP_SDA   6
 #define TP_SCL   7
 #define TP_RST   13
+#define TP_INT   5
 #define TP_ADDR  0x15
 #if ENABLE_AIR_QUALITY
 // SEN55 (0x69) + SCD41 (0x62) on a second, independent I2C bus — confirmed free against this
@@ -207,7 +196,7 @@ struct Reading {
   float todayKwh = NAN, monthKwh = NAN;   // plug's own counters, refreshed every USAGE_MS
   bool online = false, seen = false;
 };
-Reading readings[N_PLUGS];
+Reading readings[MAX_PLUGS];
 
 // Peak/low of the total power today, from polls where every plug answered.
 // Kept in RAM only: a reboot starts a new tracking window ("since" time).
@@ -225,7 +214,7 @@ struct DayHistory {
   int yday = -1;            // local day of year that [6] refers to
   bool supported = true;    // false for plugs without daily history (legacy protocol)
 };
-DayHistory history[N_PLUGS];
+DayHistory history[MAX_PLUGS];
 
 // Task meters: energy since the last reset, from the plugs' own counters (each plug's increase
 // since the previous reading, so a missed poll loses nothing). One meter for all plugs plus
@@ -235,16 +224,20 @@ struct Task {
   time_t start = 0;
   double kwh = 0;                 // accumulated since start
   float peakW = 0;                // highest power of its plug(s) seen in a poll (3 s samples)
-  double last[N_PLUGS];           // each plug's counter at its last reading
-  bool haveLast[N_PLUGS];
+  double last[MAX_PLUGS];         // each plug's counter at its last reading
+  bool haveLast[MAX_PLUGS];
 };
-const size_t N_TASKS = N_PLUGS + 1;
-Task tasks[N_TASKS];              // [0] = all plugs, [1 + i] = plug i
+Task tasks[MAX_TASKS];            // [0] = all plugs, [1 + i] = plug i
 bool taskDirty = false;           // UI changed it; poll task saves it
 portMUX_TYPE readMux = portMUX_INITIALIZER_UNLOCKED;   // guards readings[], dayStats, tasks
 
+#if ENABLE_AIR_QUALITY
+AirSample airLatest, airSnap;          // newest sample (guarded by readMux) and the UI's copy
+bool airHave = false, airSnapHave = false;
+#endif
+
 bool taskIncludes(size_t k, size_t plug) { return k == 0 || k == plug + 1; }
-KasaConn conns[N_PLUGS];   // protocol + session per plug; poll task only
+KasaConn conns[MAX_PLUGS];   // protocol + session per plug; poll task only
 // Explicit prototype: stops the Arduino preprocessor emitting one above struct Reading
 bool readPlug(const char* ip, KasaConn& conn, Reading& r, String& err);
 
@@ -257,12 +250,12 @@ bool readPlug(const char* ip, KasaConn& conn, Reading& r, String& err) {
 
 #if ENABLE_AIR_QUALITY
 // ---------- air quality: SEN55 + SCD41 on WireAir, queued to LittleFS, pushed to the NAS ----------
-// Runs in its own task (airTask, below) on core 0, same as pollTask — never touches the display.
+// Runs in its own task (airTask, below) on core 0, same as pollTask — hands the UI a copy (airLatest).
 TwoWire WireAir = TwoWire(1);   // the touch/IMU bus is plain Wire (peripheral 0); this is the other one
 SensirionI2CSen5x sen5x;
 SensirionI2cScd4x scd4x;
 bool sen55Ok = false, scd41Ok = false, airFsOk = false;
-int printerPlugIdx = -1;   // found in setup() by matching AIR_PRINTER_PLUG_NAME against PLUGS[]
+int printerPlugIdx = -1;   // the printer's plug, from the settings
 
 void initAirSensors() {
   WireAir.begin(AIR_SDA, AIR_SCL);
@@ -279,16 +272,15 @@ void initAirSensors() {
   scd41Ok = (scd4x.startPeriodicMeasurement() == 0);
   Serial.println(scd41Ok ? "SCD41 ok" : "SCD41 not found/failed to start (CO2 column will be blank)");
 
-  for (size_t i = 0; i < N_PLUGS; i++)
-    if (strcmp(PLUGS[i].name, AIR_PRINTER_PLUG_NAME) == 0) printerPlugIdx = (int)i;
-  if (printerPlugIdx < 0)
-    Serial.printf("air quality: no plug named \"%s\" in PLUGS_INIT — printer_w will stay blank\n", AIR_PRINTER_PLUG_NAME);
+  printerPlugIdx = cfg.printerPlug < (int)N_PLUGS ? cfg.printerPlug : -1;
+  if (printerPlugIdx < 0) Serial.println("air quality: no printer plug chosen — printer_w will stay blank");
 }
 
 void readAirSensors(AirSample& s) {
   if (sen55Ok) {
     uint16_t err = sen5x.readMeasuredValues(s.pm1_0, s.pm2_5, s.pm4_0, s.pm10, s.rh_pct, s.temp_c, s.voc, s.nox);
     if (err) { char m[128]; errorToString(err, m, sizeof m); Serial.printf("SEN55 read error: %s\n", m); }
+    s.temp_c += cfg.tempOffset;        // NAN stays NAN
   }
   if (scd41Ok) {
     bool ready = false;
@@ -317,7 +309,13 @@ void airQueueLine(const String& line) {
   if (!airFsOk) return;
   File f = LittleFS.open(AIR_QUEUE_PATH, FILE_APPEND);
   if (!f) { Serial.println("air queue: couldn't open queue file"); return; }
+  if (f.size() + line.length() > AIR_QUEUE_MAX_BYTES) {
+    f.close();
+    Serial.println("air queue: full, dropping this row");
+    return;
+  }
   f.print(line);
+  Serial.printf("air queue: %u bytes on file\n", (unsigned)f.size());
   f.close();
 }
 
@@ -330,8 +328,10 @@ bool airPushLine(const String& line) {
     Serial.println("air queue: skipping malformed line");
     return true;   // drop rather than retry garbage forever
   }
+  if (!cfg.nasUrl[0]) return true;          // upload switched off
+  if (ts < AIR_MIN_VALID_TS) return true;   // no real time: the receiver keys rows on it, so drop
   JsonDocument doc;
-  doc["device_id"] = AIR_DEVICE_ID;
+  doc["device_id"] = (const char*)cfg.deviceId;
   doc["ts"] = (long)ts;
   doc["pm1_0"] = pm1_0; doc["pm2_5"] = pm2_5; doc["pm4_0"] = pm4_0; doc["pm10"] = pm10;
   doc["voc_index"] = voc; doc["nox_index"] = nox;
@@ -343,37 +343,41 @@ bool airPushLine(const String& line) {
 
   HTTPClient http;
   http.setTimeout(4000);
-  if (!http.begin(NAS_INGEST_URL)) return false;
+  if (!http.begin(cfg.nasUrl)) return false;
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-API-Key", NAS_API_KEY);
+  http.addHeader("X-API-Key", cfg.nasKey);
   int code = http.POST(body);
   http.end();
-  if (code < 200 || code >= 300) { Serial.printf("air push failed: HTTP %d\n", code); return false; }
+  if (code < 200 || code >= 300) {
+    Serial.printf("air push failed: HTTP %d (board %s, gateway %s)\n", code,
+                  WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str());
+    return false;
+  }
   return true;
 }
+
+// Sends the oldest queued rows, reading one line at a time so a long backlog costs no RAM and
+// the file is never rewritten. airQueuePos marks what has been sent; the file is deleted once
+// everything has. It is kept in RAM only: after a reboot, rows already sent go out again and
+// the receiver overwrites them (same device_id + ts).
+size_t airQueuePos = 0;
 
 void airFlushQueue() {
   if (!airFsOk || WiFi.status() != WL_CONNECTED || !LittleFS.exists(AIR_QUEUE_PATH)) return;
   File f = LittleFS.open(AIR_QUEUE_PATH, FILE_READ);
   if (!f) return;
-  std::vector<String> remaining;
-  size_t tried = 0;
-  bool stop = false;
-  while (f.available()) {
+  const size_t size = f.size();
+  if (airQueuePos > size || !f.seek(airQueuePos)) { airQueuePos = 0; f.seek(0); }
+  for (size_t sent = 0; sent < AIR_MAX_QUEUE_LINES_PER_FLUSH && airQueuePos < size; sent++) {
     String line = f.readStringUntil('\n');
-    if (line.length() == 0) continue;
-    line += "\n";
-    if (stop || tried >= AIR_MAX_QUEUE_LINES_PER_FLUSH) { remaining.push_back(line); continue; }
-    tried++;
-    if (airPushLine(line)) continue;
-    stop = true;
-    remaining.push_back(line);
+    if (line.length() && !airPushLine(line)) break;   // receiver unreachable: same row next time
+    airQueuePos = f.position();
   }
   f.close();
-  LittleFS.remove(AIR_QUEUE_PATH);
-  if (!remaining.empty()) {
-    File out = LittleFS.open(AIR_QUEUE_PATH, FILE_APPEND);
-    if (out) { for (auto& l : remaining) out.print(l); out.close(); }
+  if (airQueuePos >= size) {
+    LittleFS.remove(AIR_QUEUE_PATH);
+    airQueuePos = 0;
+    Serial.println("air queue: backlog sent");
   }
 }
 
@@ -386,9 +390,19 @@ void airTask(void*) {
       lastSample = now;
       AirSample s;
       readAirSensors(s);
+      portENTER_CRITICAL(&readMux);
+      airLatest = s;
+      airHave = true;
+      portEXIT_CRITICAL(&readMux);
+      Serial.printf("air: PM1 %.1f  PM2.5 %.1f  PM4 %.1f  PM10 %.1f ug/m3 | VOC %.0f  NOx %.0f | "
+                    "%.1f C  %.0f %%RH | CO2 %.0f ppm | printer %.1f W\n",
+                    s.pm1_0, s.pm2_5, s.pm4_0, s.pm10, s.voc, s.nox,
+                    s.temp_c, s.rh_pct, s.co2_ppm, s.printer_w);
       time_t ts = time(nullptr);
-      String line = airToCsvLine(ts, s);
-      if (!airPushLine(line)) airQueueLine(line);
+      if (ts >= AIR_MIN_VALID_TS) {   // nothing is logged until NTP has set the clock
+        String line = airToCsvLine(ts, s);
+        if (!airPushLine(line)) airQueueLine(line);
+      }
     }
     if (now - lastFlush >= AIR_FLUSH_MS) { lastFlush = now; airFlushQueue(); }
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -397,13 +411,13 @@ void airTask(void*) {
 #endif  // ENABLE_AIR_QUALITY
 
 void connectWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
+  if (portal::ap || !cfg.wifiSsid[0] || WiFi.status() == WL_CONNECTED) return;
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
-  // TPAP checks the plug's certificate dates (needs real time); TZ_INFO gives local midnight
+  WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
+  for (int i = 0; i < 40 && !portal::ap && WiFi.status() != WL_CONNECTED; i++) delay(250);
+  // TPAP checks the plug's certificate dates (needs real time); the time zone gives local midnight
   static bool sntp = false;
-  if (WiFi.status() == WL_CONNECTED && !sntp) { configTzTime(TZ_INFO, NTP_SERVER1, NTP_SERVER2); sntp = true; }
+  if (WiFi.status() == WL_CONNECTED && !sntp) { configTzTime(cfg.tz, cfg.ntp, NTP_SERVER2); sntp = true; }
 }
 
 // Fold one complete poll's total into today's peak/low; resets at local midnight
@@ -423,30 +437,38 @@ void updateDayStats(float total) {
 // ---------- task meter persistence (NVS namespace "task", blob "tasks") ----------
 Preferences prefs;
 
-const uint32_t TASKS_VERSION = 2;   // v1 stored a single meter under separate keys
+const uint32_t TASKS_VERSION = 3;   // v3: room for MAX_PLUGS, tied to the plug addresses
+
+// Meters count per plug position, so they start over when the plug list changes
+uint32_t plugListHash() {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < N_PLUGS; i++)
+    for (const char* c = PLUGS[i].ip; ; c++) { h = (h ^ (uint8_t)*c) * 16777619u; if (!*c) break; }
+  return h;
+}
 
 // Saves a copy taken under the lock; called from the poll task only
 void saveTasks() {
-  Task t[N_TASKS];
+  Task t[MAX_TASKS];
   portENTER_CRITICAL(&readMux);
   memcpy(t, tasks, sizeof(t));
   taskDirty = false;
   portEXIT_CRITICAL(&readMux);
   prefs.putBytes("tasks", t, sizeof(t));
-  prefs.putUInt("n", N_PLUGS);
+  prefs.putUInt("plugs", plugListHash());
   prefs.putUInt("ver", TASKS_VERSION);
 }
 
 void loadTasks() {
   for (auto& t : tasks) {
     t = Task();
-    for (size_t i = 0; i < N_PLUGS; i++) t.haveLast[i] = false;
+    for (size_t i = 0; i < MAX_PLUGS; i++) t.haveLast[i] = false;
   }
-  if (prefs.getUInt("ver", 0) != TASKS_VERSION || prefs.getUInt("n", 0) != N_PLUGS) {
+  if (prefs.getUInt("ver", 0) != TASKS_VERSION || prefs.getUInt("plugs", 0) != plugListHash()) {
     prefs.clear();                                   // old format or plug list changed: start fresh
     return;
   }
-  Task t[N_TASKS];
+  Task t[MAX_TASKS];
   if (prefs.getBytes("tasks", t, sizeof(t)) == sizeof(t)) memcpy(tasks, t, sizeof(t));
 }
 
@@ -554,9 +576,9 @@ bool fetchHistory(size_t i, String& err) {
 // Refresh plug i's history when due: first time, after midnight, every HISTORY_MS (sooner after a
 // failure). Needs the clock (dates) and a reachable plug.
 void maybeFetchHistory(size_t i) {
-  static uint32_t lastAt[N_PLUGS];
-  static bool tried[N_PLUGS], okLast[N_PLUGS];
-  static int lastYday[N_PLUGS];
+  static uint32_t lastAt[MAX_PLUGS];
+  static bool tried[MAX_PLUGS], okLast[MAX_PLUGS];
+  static int lastYday[MAX_PLUGS];
   if (!tpap::clockReady()) return;
   time_t now = time(nullptr);
   struct tm lt;
@@ -578,6 +600,25 @@ void maybeFetchHistory(size_t i) {
   if (!okLast[i]) Serial.printf("%-8s history: %s\n", PLUGS[i].name, err.c_str());
 }
 
+// A plug test asked for by the settings page; only this task talks to the plugs
+void runPlugTest() {
+  if (plugTest.state != 1) return;
+  const char *user = kasaUser, *pass = kasaPass;
+  kasaUser = plugTest.user;
+  kasaPass = plugTest.pass;
+  KasaConn* c = new KasaConn();
+  Reading r;
+  String err = "WiFi down";
+  plugTest.ok = WiFi.status() == WL_CONNECTED && readPlug(plugTest.ip, *c, r, err);
+  plugTest.w = r.w;
+  strlcpy(plugTest.err, plugTest.ok ? "" : err.c_str(), sizeof(plugTest.err));
+  delete c;
+  kasaUser = user;
+  kasaPass = pass;
+  memset(plugTest.pass, 0, sizeof(plugTest.pass));
+  plugTest.state = 2;
+}
+
 // Runs on core 0 so slow/offline plugs never freeze the display
 void pollTask(void*) {
   uint32_t lastSave = millis();
@@ -585,9 +626,11 @@ void pollTask(void*) {
   bool usageDue = true;
   for (;;) {
     connectWiFi();
-    float total = 0, plugW[N_PLUGS];
+    runPlugTest();
+    float total = 0, plugW[MAX_PLUGS];
     bool allOnline = true;
     for (size_t i = 0; i < N_PLUGS; i++) {
+      runPlugTest();
       Reading r;
       String err = "WiFi down";
 #if DEMO_MODE
@@ -596,7 +639,7 @@ void pollTask(void*) {
       float t = millis() / 1000.0f;
       r.online = (i + 1 < N_PLUGS) || N_PLUGS == 1;
       r.w = max(0.0f, MAX_W / N_PLUGS * (0.5f + 0.5f * sinf(t / 8 + i)));
-      static double demoKwh[N_PLUGS];
+      static double demoKwh[MAX_PLUGS];
       demoKwh[i] += r.w * POLL_MS / 3.6e9;   // integrate the fake power into a fake counter
       r.v = 120; r.a = r.w / 120; r.kwh = demoKwh[i];
       r.todayKwh = 1.23f * (i + 1); r.monthKwh = 34.5f * (i + 1);
@@ -633,7 +676,7 @@ void pollTask(void*) {
       total += plugW[i];
       allOnline &= r.online;
     }
-    if (allOnline) updateDayStats(total);
+    if (allOnline && N_PLUGS) updateDayStats(total);
     updateTaskPeaks(plugW);
     // Save the meters after a reset, and every 5 min while any runs (limits flash wear)
     bool running = false;
@@ -723,6 +766,10 @@ uint16_t loadColor(float frac) {
 // Same register read as the owner's Speedometer project: 0x01 = gesture, fingers, X hi/lo, Y hi/lo.
 // gesture gets the chip's own gesture ID whenever the read succeeds, even with no finger down
 // (1 up, 2 down, 3 left, 4 right = slide; 5 click; 0 none).
+// The chip pulses TP_INT when it has new touch data
+volatile uint32_t touchSignals = 0;
+void IRAM_ATTR onTouchSignal() { touchSignals = touchSignals + 1; }
+
 bool touchRead(int16_t& x, int16_t& y, uint8_t& gesture) {
   uint8_t b[6];
   gesture = 0;
@@ -735,28 +782,44 @@ bool touchRead(int16_t& x, int16_t& y, uint8_t& gesture) {
   if (b[1] == 0 || b[1] == 0xFF) return false;
   x = ((b[2] & 0x0F) << 8) | b[3];
   y = ((b[4] & 0x0F) << 8) | b[5];
+  // the chip tracks one finger, and the glass is round: corners (e.g. 0,0) cannot be touched
+  if (b[1] != 1 || sq(x - 120) + sq(y - 120) > sq(125)) {
+    static uint32_t said = 0;
+    if (millis() - said > 1000) { said = millis(); Serial.printf("touch: ignored bad read, fingers %u at %d,%d\n", b[1], x, y); }
+    return false;
+  }
   return true;
 }
 
 // ---------- UI ----------
 const float ARC_START = 135, ARC_SWEEP = 270;   // gauge opens at the bottom
-enum Page { PAGE_GAUGE, PAGE_TASK, PAGE_TODAY, PAGE_MONTH, PAGE_HISTORY, PAGE_CLOCK, N_PAGES };
+// The numbers are what the settings page saves, so keep their order
+enum Page { PAGE_GAUGE, PAGE_AIR, PAGE_TASK, PAGE_TODAY, PAGE_MONTH, PAGE_HISTORY, PAGE_CLOCK, N_PAGES };
 int page = PAGE_GAUGE;
+
+bool pageShown(int p) { return p == PAGE_GAUGE || ((cfg.pages & (1 << p)) && (p != PAGE_AIR || ENABLE_AIR_QUALITY)); }
+// the next (dir = 1) or previous (dir = -1) page that is switched on
+int stepPage(int p, int dir) {
+  do p = (p + dir + N_PAGES) % N_PAGES; while (!pageShown(p));
+  return p;
+}
 uint32_t lastTouch = 0;
 const uint32_t HOLD_MS = 1200;                  // press-and-hold on TASK resets the task meter
-float holdProgress = 0;                         // 0..1 while holding on TASK, for the ring
+const uint32_t SETTINGS_HOLD_MS = 3000;         // press-and-hold elsewhere opens the settings page
+const uint32_t CLOSE_HOLD_MS = 2000;            // press-and-hold on the settings screen closes it
+float holdProgress = 0;                         // 0..1 while holding, for the ring
 uint32_t taskResetAt = 0;                       // when the last reset fired (brief "started" flash)
-Task taskSnap[N_TASKS];
+Task taskSnap[MAX_TASKS];
 size_t taskSel = 0;                             // meter shown on TASK: 0 = all plugs, 1 + i = plug i
 size_t histSel = 0;                             // history shown: 0 = all plugs, 1 + i = plug i
-DayHistory histSnap[N_PLUGS];
+DayHistory histSnap[MAX_PLUGS];
 float shownW = 0;                               // animated value
 size_t gaugeSel = 0;                            // gauge page: 0 = all plugs, 1 + i = plug i (swipe up/down)
-Reading snap[N_PLUGS];                          // UI-side copies, refreshed every frame
+Reading snap[MAX_PLUGS];                        // UI-side copies, refreshed every frame
 DayStats statsSnap;
 
 // ---------- night dimming ----------
-uint8_t brightness = DAY_BRIGHTNESS;            // current backlight level (fades toward the target)
+uint8_t brightness = 255;                       // current backlight level (fades toward the target)
 uint32_t lastWake = 0;
 bool woken = false;
 
@@ -797,7 +860,14 @@ void handleTouch() {
   int16_t x, y;
   uint8_t g;
   holdProgress = 0;
+  static uint32_t signalBase = 0;
+  uint32_t signalsBefore = touchSignals;
   bool touching = touchRead(x, y, g);
+  if (!down && !touching) signalBase = signalsBefore;
+  // A touch with no signal from the chip is a leftover or garbage reading. Only enforced once the
+  // line has been seen working, so touch still works if it never does.
+  uint32_t signals = touchSignals - signalBase;
+  bool backed = touchSignals == 0 || signals > 0;
   if (down && g >= 1 && g <= 4) slid = true;
   if (touching) {
     if (!down) {
@@ -809,10 +879,23 @@ void handleTouch() {
     if (swallow) return;
     xl = x; yl = y;
     bool still = abs(xl - x0) < 25 && abs(yl - y0) < 25;
-    if (page == PAGE_TASK && still && !held) {
+    if (!backed) return;
+    if (portal::open) {                          // closing takes a deliberate hold, not a tap
+      if (!portal::firstSetup && still && !held) {
+        holdProgress = min(1.0f, (millis() - t0) / (float)CLOSE_HOLD_MS);
+        if (millis() - t0 >= CLOSE_HOLD_MS) { held = true; holdProgress = 0; portal::close(); }
+      }
+      return;
+    }
+    if (still && !held) {
       uint32_t ms = millis() - t0;
-      holdProgress = min(1.0f, ms / (float)HOLD_MS);
-      if (ms >= HOLD_MS && tpap::clockReady()) { resetTask(taskSel); held = true; taskResetAt = millis(); }
+      if (page == PAGE_TASK) {
+        holdProgress = min(1.0f, ms / (float)HOLD_MS);
+        if (ms >= HOLD_MS && tpap::clockReady()) { resetTask(taskSel); held = true; taskResetAt = millis(); }
+      } else {
+        if (ms > 800) holdProgress = min(1.0f, ms / (float)SETTINGS_HOLD_MS);
+        if (ms >= SETTINGS_HOLD_MS) { held = true; holdProgress = 0; portal::start(); }
+      }
     }
     lastTouch = millis();
     return;
@@ -820,21 +903,27 @@ void handleTouch() {
   if (!down) return;
   if (millis() - lastSeen < RELEASE_MS) return;  // maybe just a missed read: keep the gesture going
   down = false;                                  // finger lifted: classify the gesture
+  signalBase = touchSignals;
   if (swallow) { swallow = false; return; }      // that touch woke the screen
   if (held) return;                              // that was a hold, not a tap
+  // every finished touch, so stray ones (nobody touching) can be seen on the serial monitor
+  Serial.printf("touch: at %d,%d moved %d,%d for %lu ms, %lu signals%s%s\n", x0, y0, xl - x0, yl - y0,
+                (unsigned long)(lastSeen - t0), (unsigned long)signals,
+                backed ? "" : " - ignored", portal::open ? " (settings open)" : "");
+  if (portal::open || !backed) return;
   int dx = xl - x0, dy = yl - y0;
   // Measured on this panel: taps move 0 px, while a quick flick can be over in 2-3 reads and only
   // move 10-20 px. So: a tap moves at most TAP_PX, a swipe at least SWIPE_PX, anything between is
   // ignored; and a touch the chip itself saw as a slide is never a tap.
   const int TAP_PX = 8, SWIPE_PX = 15;
-  if (abs(dx) >= SWIPE_PX && abs(dx) > abs(dy)) page = (page + (dx > 0 ? 1 : N_PAGES - 1)) % N_PAGES;
+  if (abs(dx) >= SWIPE_PX && abs(dx) > abs(dy)) page = stepPage(page, dx > 0 ? 1 : -1);
   else if (abs(dy) >= SWIPE_PX && abs(dy) > abs(dx)) {   // finger moving up = next
     if (N_PLUGS < 2) return;
     if (page == PAGE_GAUGE)     gaugeSel = (gaugeSel + (dy < 0 ? 1 : N_TASKS - 1)) % N_TASKS;
     else if (page == PAGE_TASK) { taskSel = (taskSel + (dy < 0 ? 1 : N_TASKS - 1)) % N_TASKS; taskResetAt = 0; }
     else if (page == PAGE_HISTORY) histSel = (histSel + (dy < 0 ? 1 : N_TASKS - 1)) % N_TASKS;
     else return;
-  } else if (!slid && abs(dx) <= TAP_PX && abs(dy) <= TAP_PX && lastSeen - t0 < 800) page = (page + 1) % N_PAGES;
+  } else if (!slid && abs(dx) <= TAP_PX && abs(dy) <= TAP_PX && lastSeen - t0 < 800) page = stepPage(page, 1);
   else return;
   lastTouch = millis();
 }
@@ -844,9 +933,14 @@ void handleTouch() {
 const uint16_t COL_HINT = rgb(90, 90, 100);
 
 void drawPageDots() {
-  int x0 = 120 - (N_PAGES - 1) * 12 / 2, x1 = x0 + (N_PAGES - 1) * 12;
-  for (int i = 0; i < N_PAGES; i++)
-    gfx->fillCircle(x0 + i * 12, 224, 2, i == page ? COL_TEXT : COL_TRACK);
+  int n = 0;
+  for (int i = 0; i < N_PAGES; i++) n += pageShown(i);
+  int x0 = 120 - (n - 1) * 12 / 2, x1 = x0 + (n - 1) * 12, x = x0;
+  for (int i = 0; i < N_PAGES; i++) {
+    if (!pageShown(i)) continue;
+    gfx->fillCircle(x, 224, 2, i == page ? COL_TEXT : COL_TRACK);
+    x += 12;
+  }
   gfx->fillTriangle(x0 - 10, 224, x0 - 6, 221, x0 - 6, 227, COL_HINT);
   gfx->fillTriangle(x1 + 10, 224, x1 + 6, 221, x1 + 6, 227, COL_HINT);
 }
@@ -1119,17 +1213,90 @@ void drawMonth() {
   }
 }
 
+#if ENABLE_AIR_QUALITY
+// PM2.5 large, the other readings below. "--" = no value (yet): the first sample after boot is
+// blank, and the VOC/NOx indexes (1..500) read 0 while the sensor is still conditioning.
+void drawAir() {
+  char buf[48], a[8], b[8], c[8];
+  auto fmt = [](char* out, size_t n, float v, const char* f) {
+    if (isnan(v)) snprintf(out, n, "--"); else snprintf(out, n, f, v);
+  };
+  textCentered("AIR", 58, F_TITLE, COL_DIM);
+  if (!sen55Ok) { textCentered("no sensor", 124, F_TEXT, COL_RED); return; }
+  if (!airSnapHave) { textCentered("starting...", 124, F_TEXT, COL_DIM); return; }
+  const AirSample& s = airSnap;
+
+  // PM2.5 colour bands, ug/m3: up to 12 green, up to 35 amber, above that red
+  uint16_t col = isnan(s.pm2_5) ? COL_DIM : s.pm2_5 <= 12 ? COL_GREEN : s.pm2_5 <= 35 ? COL_AMBER : COL_RED;
+  fmt(a, sizeof(a), s.pm2_5, "%.1f");
+  valueUnit(a, F_NUM, col, "ug/m3", 104);
+  textCentered("PM2.5", 122, F_SMALL, COL_DIM);
+
+  fmt(a, sizeof(a), s.pm1_0, "%.0f"); fmt(b, sizeof(b), s.pm4_0, "%.0f"); fmt(c, sizeof(c), s.pm10, "%.0f");
+  snprintf(buf, sizeof(buf), "PM1 %s   PM4 %s   PM10 %s", a, b, c);
+  textCentered(buf, 144, F_SMALL, COL_TEXT);
+
+  fmt(a, sizeof(a), s.voc >= 1 ? s.voc : NAN, "%.0f"); fmt(b, sizeof(b), s.nox >= 1 ? s.nox : NAN, "%.0f");
+  snprintf(buf, sizeof(buf), "VOC %s   NOx %s", a, b);
+  textCentered(buf, 168, F_LINE, COL_TEXT);
+
+  fmt(a, sizeof(a), s.temp_c, "%.1f"); fmt(b, sizeof(b), s.rh_pct, "%.0f");
+  snprintf(buf, sizeof(buf), "%s C   %s %%RH", a, b);
+  textCentered(buf, 188, F_TEXT, COL_DIM);
+
+  if (scd41Ok) {                                   // CO2 line only when the SCD41 is fitted
+    fmt(a, sizeof(a), s.co2_ppm, "%.0f");
+    snprintf(buf, sizeof(buf), "CO2 %s ppm", a);
+    textCentered(buf, 206, F_SMALL, COL_DIM);
+  }
+}
+#endif
+
+// While the settings page is open: a QR code to scan, with the same details in text.
+// Setup hotspot: first the code that joins the Wi-Fi, then, once a phone has joined, the page.
+// The page code is in the part of the address after '#', which is never sent over the network.
+void drawSettings() {
+  char qr[64], top[40], bottom[40];
+  bool join = portal::ap && WiFi.softAPgetStationNum() == 0;
+  if (join) {
+    snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", portal::apSsid, portal::apPass);
+    snprintf(top, sizeof(top), "scan: join %s", portal::apSsid);
+    snprintf(bottom, sizeof(bottom), "pass %s", portal::apPass);
+  } else {
+    snprintf(qr, sizeof(qr), "http://%s/#%s", portal::address, portal::code);
+    snprintf(top, sizeof(top), "%s", portal::address);
+    snprintf(bottom, sizeof(bottom), "code %s", portal::code);
+  }
+  gfx->fillScreen(COL_BG);
+  textCentered(top, 33, F_SMALL, COL_DIM);
+  gfx->fillRect(41, 41, 158, 158, rgb(255, 255, 255));   // white margin so cameras can read it
+  gfx->qrcode(qr, 48, 48, 144, 2);   // smallest version that fits, for the biggest squares
+  textCentered(bottom, 216, F_TEXT, COL_GREEN);
+  if (!portal::firstSetup) textCentered("hold: close", 232, F_SMALL, COL_DIM);
+  if (holdProgress > 0.02f) drawArc(120, 120, 114, 119, -90, -90 + 360 * holdProgress, COL_DIM);
+  gfx->pushSprite(0, 0);
+}
+
 void drawUI() {
+  if (portal::open) {
+    updateBrightness(MAX_W + 1);                 // stays bright while there is a code to read
+    drawSettings();
+    return;
+  }
   portENTER_CRITICAL(&readMux);
   memcpy(snap, readings, sizeof(snap));
   statsSnap = dayStats;
   memcpy(taskSnap, tasks, sizeof(taskSnap));
   memcpy(histSnap, history, sizeof(histSnap));
+#if ENABLE_AIR_QUALITY
+  airSnap = airLatest;
+  airSnapHave = airHave;
+#endif
   portEXIT_CRITICAL(&readMux);
 
-  // TASK and CLOCK stay up (watched for a while); the other pages fall back to the gauge
-  if (page != PAGE_GAUGE && page != PAGE_TASK && page != PAGE_CLOCK && millis() - lastTouch > PAGE_TIMEOUT_MS)
-    page = PAGE_GAUGE;
+  // Only TODAY, MONTH and 7 DAYS fall back to the home page; the others are watched for a while
+  bool returns = page == PAGE_TODAY || page == PAGE_MONTH || page == PAGE_HISTORY;
+  if (returns && cfg.returnSec && millis() - lastTouch > cfg.returnSec * 1000UL) page = cfg.homePage;
 
   float total = 0; int online = 0;
   for (size_t i = 0; i < N_PLUGS; i++) if (snap[i].online) { total += snap[i].w; online++; }
@@ -1148,7 +1315,11 @@ void drawUI() {
     else if (page == PAGE_TODAY) drawToday();
     else if (page == PAGE_MONTH) drawMonth();
     else if (page == PAGE_HISTORY) drawHistory();
+#if ENABLE_AIR_QUALITY
+    else if (page == PAGE_AIR) drawAir();
+#endif
     else drawClock(total);
+    if (holdProgress > 0.02f && page != PAGE_TASK) drawArc(120, 120, 108, 116, -90, -90 + 360 * holdProgress, COL_DIM);
     if (page == PAGE_TASK) drawChoiceDots(N_TASKS, taskSel);
     else if (page == PAGE_HISTORY) drawChoiceDots(N_TASKS, histSel);
     drawPageDots();
@@ -1163,6 +1334,8 @@ void drawUI() {
   char buf[32];
   if (WiFi.status() != WL_CONNECTED) {
     textCentered("WiFi...", 126, F_LINE, COL_DIM);
+    textCentered("hold for settings", 152, F_SMALL, COL_DIM);
+    if (holdProgress > 0.02f) drawArc(120, 120, 108, 116, -90, -90 + 360 * holdProgress, COL_DIM);
     gfx->pushSprite(0, 0);
     return;
   }
@@ -1198,7 +1371,7 @@ void drawUI() {
   }
 
   // choice dots: ALL first (green when every plug answers), then each plug's status
-  uint16_t dc[N_TASKS];
+  uint16_t dc[MAX_TASKS];
   bool anySeen = false, allOk = true;
   for (size_t i = 0; i < N_PLUGS; i++) {
     dc[i + 1] = !snap[i].seen ? COL_TRACK : (snap[i].online ? COL_GREEN : COL_RED);
@@ -1208,12 +1381,19 @@ void drawUI() {
   dc[0] = !anySeen ? COL_TRACK : (allOk ? COL_GREEN : COL_RED);
   drawChoiceDots(N_TASKS, gaugeSel, dc);
   drawPageDots();
+  if (holdProgress > 0.02f) drawArc(120, 120, 94, 100, -90, -90 + 360 * holdProgress, COL_DIM);
 
   gfx->pushSprite(0, 0);
 }
 
 void setup() {
   Serial.begin(115200);
+  loadSettings();
+  N_PLUGS = cfg.nPlugs;
+  N_TASKS = N_PLUGS + 1;
+  kasaUser = cfg.kasaUser;
+  kasaPass = cfg.kasaPass;
+  page = pageShown(cfg.homePage) ? cfg.homePage : PAGE_GAUGE;
   lcd.init();
   lcd.setBrightness(255);
   lcd.fillScreen(COL_BG);
@@ -1233,6 +1413,8 @@ void setup() {
   digitalWrite(TP_RST, HIGH);
   delay(60);
   Wire.begin(TP_SDA, TP_SCL);
+  pinMode(TP_INT, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(TP_INT), onTouchSignal, FALLING);
   analogSetPinAttenuation(BAT_ADC_PIN, ADC_11db);   // battery sense, 0..~3.1 V at the pin
 
   for (auto& h : history) for (auto& v : h.wh) v = NAN;   // unknown until fetched
@@ -1243,16 +1425,24 @@ void setup() {
   xTaskCreatePinnedToCore(pollTask, "poll", 16384, nullptr, 1, nullptr, 0);
 
 #if ENABLE_AIR_QUALITY
-  airFsOk = LittleFS.begin(true);   // true: format if the partition isn't there yet
+  // The app3M_fat9M_16MB scheme has no "spiffs" partition (LittleFS's default label), only
+  // "ffat", so name it. true: format it on first use.
+  airFsOk = LittleFS.begin(true, "/littlefs", 10, "ffat");
   Serial.println(airFsOk ? "LittleFS ok" : "LittleFS mount failed — air-quality rows that fail to push will be lost");
   initAirSensors();
   xTaskCreatePinnedToCore(airTask, "air", 8192, nullptr, 1, nullptr, 0);
 #endif
+
+  if (!cfg.wifiSsid[0]) {                       // never set up: open the hotspot straight away
+    portal::firstSetup = true;
+    portal::start();
+  }
 }
 
 void loop() {
   handleTouch();
+  portal::service();
   updateBattery();
   drawUI();
-  for (int i = 0; i < 3; i++) { delay(11); handleTouch(); }   // ~30 fps; sample touch every ~10 ms
+  for (int i = 0; i < 3; i++) { delay(11); handleTouch(); portal::service(); }   // ~30 fps; sample touch every ~10 ms
 }
