@@ -13,7 +13,8 @@
 //   TODAY - kWh, peak/low power;  MONTH - kWh, per plug
 //   7 DAYS - daily kWh bars from the plugs' own history (swipe up/down: all plugs / each plug)
 //   CLOCK - 24-hour time, date and total power (one swipe left from the gauge; no timeout)
-// TODAY, MONTH and 7 DAYS return to the home page after a while without a touch.
+// TODAY, MONTH and 7 DAYS return to the home page after a while without a touch. With rotation
+// on (settings page), the shown pages follow each other, each for its own time.
 // The backlight dims to NIGHT_BRIGHTNESS between NIGHT_FROM_H and NIGHT_TO_H; a touch wakes it.
 // With a Li-ion connected, the gauge page shows its voltage and an approximate charge icon.
 // Hold a finger on the screen for SETTINGS_HOLD_MS (not on TASK) to open the settings page; it
@@ -807,6 +808,7 @@ uint32_t lastTouch = 0;
 const uint32_t HOLD_MS = 1200;                  // press-and-hold on TASK resets the task meter
 const uint32_t SETTINGS_HOLD_MS = 3000;         // press-and-hold elsewhere opens the settings page
 const uint32_t CLOSE_HOLD_MS = 2000;            // press-and-hold on the settings screen closes it
+const uint32_t ROTATE_PAUSE_MS = 30000;         // rotation waits at least this long after a touch
 float holdProgress = 0;                         // 0..1 while holding, for the ring
 uint32_t taskResetAt = 0;                       // when the last reset fired (brief "started" flash)
 Task taskSnap[MAX_TASKS];
@@ -1294,9 +1296,18 @@ void drawUI() {
 #endif
   portEXIT_CRITICAL(&readMux);
 
-  // Only TODAY, MONTH and 7 DAYS fall back to the home page; the others are watched for a while
-  bool returns = page == PAGE_TODAY || page == PAGE_MONTH || page == PAGE_HISTORY;
-  if (returns && cfg.returnSec && millis() - lastTouch > cfg.returnSec * 1000UL) page = cfg.homePage;
+  static int rotatePage = -1;                    // the page being timed, and since when
+  static uint32_t rotateSince = 0;
+  if (page != rotatePage) { rotatePage = page; rotateSince = millis(); }
+  if (cfg.rotate) {
+    uint32_t stay = cfg.pageSec[page] * 1000UL;
+    bool untouched = !lastTouch || millis() - lastTouch >= max(stay, ROTATE_PAUSE_MS);
+    if (untouched && millis() - rotateSince >= stay) page = stepPage(page, 1);
+  } else {
+    // Only TODAY, MONTH and 7 DAYS fall back to the home page; the others are watched for a while
+    bool returns = page == PAGE_TODAY || page == PAGE_MONTH || page == PAGE_HISTORY;
+    if (returns && cfg.returnSec && millis() - lastTouch > cfg.returnSec * 1000UL) page = cfg.homePage;
+  }
 
   float total = 0; int online = 0;
   for (size_t i = 0; i < N_PLUGS; i++) if (snap[i].online) { total += snap[i].w; online++; }

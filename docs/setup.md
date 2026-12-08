@@ -76,7 +76,7 @@ Settings are changed on a web page served by the display and saved in its flash,
 | :--- | :--- |
 | Wi-Fi | Network name and password |
 | Smart plugs | TP-Link login; up to 8 plugs (name of up to 12 characters, IP address), each with a **Test** button |
-| Screen | Which pages show, home page, time before TODAY, MONTH and 7 DAYS return home, day and night brightness, night hours |
+| Screen | Which pages show; **rotate** through them by itself, with the seconds on each (a touch pauses it for at least 30 s); home page, time before TODAY, MONTH and 7 DAYS return home, day and night brightness, night hours |
 | Power | Gauge maximum (default 1440 W = 15 A × 120 V × 80 %), price per kWh (0 hides cost), currency, time zone, time server |
 | Air quality (air builds only) | Temperature correction, upload address and key, device name, printer plug |
 

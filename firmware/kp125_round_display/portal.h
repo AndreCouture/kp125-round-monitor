@@ -114,6 +114,8 @@ static void handleConfig() {
   d["currency"] = cfg.currency; d["tz"] = cfg.tz; d["ntp"] = cfg.ntp;
   d["nasUrl"] = cfg.nasUrl; d["deviceId"] = cfg.deviceId;
   d["returnSec"] = cfg.returnSec;
+  d["rotate"] = cfg.rotate != 0;
+  for (uint16_t t : cfg.pageSec) d["pageSec"].add(t);
   d["dayBright"] = cfg.dayBright; d["nightBright"] = cfg.nightBright;
   d["nightFrom"] = cfg.nightFrom; d["nightTo"] = cfg.nightTo;
   d["maxW"] = cfg.maxW; d["rate"] = serialized(String(cfg.rate, 5));
@@ -198,6 +200,9 @@ static const char* parse(JsonDocument& d, Settings& s) {
   if (!number(d["homePage"], 0, 6, s.homePage) || !(s.pages & (1 << s.homePage)))
     return "The home page must be one of the shown pages.";
   if (!number(d["returnSec"], 0, 3600, s.returnSec)) return "Return time is 0 to 3600 seconds.";
+  s.rotate = (d["rotate"] | false) ? 1 : 0;
+  for (size_t i = 0; i < 7; i++)
+    if (!number(d["pageSec"][i], 3, 600, s.pageSec[i])) return "Each page time is 3 to 600 seconds.";
   if (!number(d["dayBright"], 10, 255, s.dayBright) || !number(d["nightBright"], 0, 255, s.nightBright))
     return "Check the brightness values.";
   if (!number(d["nightFrom"], 0, 23, s.nightFrom) || !number(d["nightTo"], 0, 23, s.nightTo))

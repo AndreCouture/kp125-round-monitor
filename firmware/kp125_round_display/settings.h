@@ -25,6 +25,9 @@ struct Settings {
   float maxW, rate, tempOffset;
   char currency[4], tz[48], ntp[48];
   char nasUrl[96], nasKey[80], deviceId[33];
+  char reserved[3];               // was padding in saved settings: keeps the fields below clean
+  uint16_t pageSec[7];            // rotation: seconds on each page (enum Page)
+  uint8_t rotate;                 // 1 = move through the pages by itself
 };
 Settings cfg;
 
@@ -43,6 +46,8 @@ void defaultSettings(Settings& s) {
   SET_STR(s.tz, "EST5EDT,M3.2.0,M11.1.0");
   SET_STR(s.ntp, "pool.ntp.org");
   SET_STR(s.deviceId, "air-station");
+  for (auto& t : s.pageSec) t = 10;
+  s.pageSec[1] = 20;              // air quality: more to read
 #ifdef WIFI_SSID
   SET_STR(s.wifiSsid, WIFI_SSID);
   SET_STR(s.wifiPass, WIFI_PASS);
@@ -75,6 +80,7 @@ void loadSettings() {
   if (n > 0 && n <= sizeof(cfg)) p.getBytes("s", &cfg, n);
   p.end();
   if (cfg.nPlugs > MAX_PLUGS) cfg.nPlugs = 0;
+  for (auto& t : cfg.pageSec) if (t < 3) t = 10;
 }
 
 bool saveSettings(const Settings& s) {

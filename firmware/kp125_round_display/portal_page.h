@@ -29,10 +29,12 @@ static const char PAGE_HTML[] PROGMEM = R"HTML(<!doctype html>
     <button type="button" id="addPlug">Add plug</button>
   </fieldset>
   <fieldset><legend>Screen</legend>
+    <label class="row"><input id="rotate" type="checkbox">Rotate through the pages by itself</label>
+    <small>Pages to show, and seconds on each while rotating (3 to 600). A touch pauses it for a moment.</small>
     <div id="pages"></div>
     <label>Home page<select id="homePage"></select></label>
     <label>Return home after (seconds)<input id="returnSec" type="number" min="0" max="3600" required></label>
-    <small>For Today, Month and 7 days. 0 means never.</small>
+    <small>For Today, Month and 7 days when not rotating. 0 means never.</small>
     <label>Day brightness (10 to 255)<input id="dayBright" type="number" min="10" max="255" required></label>
     <label>Night brightness (0 to 255)<input id="nightBright" type="number" min="0" max="255" required></label>
     <label>Night starts at hour<input id="nightFrom" type="number" min="0" max="23" required></label>
@@ -75,6 +77,8 @@ label.row{display:flex;gap:.5rem;align-items:center}
 button{margin:.8rem .5rem 0 0;cursor:pointer}
 small{display:block;opacity:.7;margin-top:.2rem}
 .plug{border-top:1px solid #8884;margin-top:.8rem}
+.page{display:flex;gap:.5rem;align-items:center;justify-content:space-between}
+.page input[type=number]{width:5.5rem;margin:.3rem 0 0}
 #msg{font-weight:600;position:sticky;top:0;background:Canvas;padding:.4rem 0;margin:0}
 )CSS";
 
@@ -158,8 +162,11 @@ async function load() {
   printerChoices(c.printerPlug);
   $('pages').replaceChildren(...PAGES.map((name, i) => {
     const box = el('input', { type: 'checkbox', id: 'page' + i, checked: !!(c.pages & (1 << i)), disabled: i === 0 });
-    return el('label', { className: 'row', hidden: i === 1 && !air }, box, name);
+    const secs = el('input', { type: 'number', id: 'sec' + i, min: 3, max: 600, required: true, value: c.pageSec[i] });
+    secs.setAttribute('aria-label', 'Seconds on ' + name);
+    return el('div', { className: 'page', hidden: i === 1 && !air }, el('label', { className: 'row' }, box, name), secs);
   }));
+  $('rotate').checked = c.rotate;
   $('homePage').replaceChildren(...PAGES.map((n, i) => el('option', { value: i, textContent: n }))
     .filter((o, i) => i !== 1 || air));
   $('homePage').value = c.homePage;
@@ -190,6 +197,8 @@ $('settings').onsubmit = async ev => {
     ({ name: r.querySelector('.pname').value, ip: r.querySelector('.pip').value }));
   body.pages = PAGES.reduce((m, n, i) => m | ($('page' + i).checked ? 1 << i : 0), 1);
   body.homePage = Number($('homePage').value);
+  body.rotate = $('rotate').checked;
+  body.pageSec = PAGES.map((n, i) => Number($('sec' + i).value));
   body.printerPlug = Number($('printerPlug').value);
   try {
     await api('/api/save', body);
