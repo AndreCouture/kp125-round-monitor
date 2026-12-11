@@ -1217,14 +1217,15 @@ void drawMonth() {
 }
 
 #if ENABLE_AIR_QUALITY
-// How bad the air is, 0 (fine) .. 1 (very bad): the worst of PM2.5, VOC index, NOx index and CO2.
-// Starts after the green band (PM2.5 12 ug/m3; VOC 150 and NOx 50 are well above the index-100/1 baseline).
+// How bad the air is, 0 (fine) .. 1 (very bad): the worst of PM2.5, VOC index, NOx index and CO2, each
+// ramped between its two alert levels from the settings page (defaults and their sources: settings.h).
 float airSeverity(const AirSample& s) {
   auto ramp = [](float v, float lo, float hi) { return isnan(v) ? 0.0f : constrain((v - lo) / (hi - lo), 0.0f, 1.0f); };
-  float sev = ramp(s.pm2_5, 12, 75);
-  sev = max(sev, ramp(s.voc, 150, 400));
-  sev = max(sev, ramp(s.nox, 50, 250));
-  if (scd41Ok) sev = max(sev, ramp(s.co2_ppm, 1000, 2000));
+  const float* t = cfg.airTint;
+  float sev = ramp(s.pm2_5, t[0], t[1]);
+  sev = max(sev, ramp(s.voc, t[2], t[3]));
+  sev = max(sev, ramp(s.nox, t[4], t[5]));
+  if (scd41Ok) sev = max(sev, ramp(s.co2_ppm, t[6], t[7]));
   return sev;
 }
 // Background: black fading to deep red. Dark enough that white text stays readable.
@@ -1242,8 +1243,8 @@ void drawAir() {
   if (!airSnapHave) { textCentered("starting...", 124, F_TEXT, COL_DIM); return; }
   const AirSample& s = airSnap;
 
-  // PM2.5 colour bands, ug/m3: up to 12 green, up to 35 amber, above that red
-  uint16_t col = isnan(s.pm2_5) ? COL_DIM : s.pm2_5 <= 12 ? COL_GREEN : s.pm2_5 <= 35 ? COL_AMBER : COL_RED;
+  // PM2.5 colour bands, ug/m3, from the settings page (default: up to 9 green, up to 35 amber, above red)
+  uint16_t col = isnan(s.pm2_5) ? COL_DIM : s.pm2_5 <= cfg.pmBand[0] ? COL_GREEN : s.pm2_5 <= cfg.pmBand[1] ? COL_AMBER : COL_RED;
   if (airSeverity(s) > 0.35f) col = COL_TEXT;      // red text would vanish on the red background
   fmt(a, sizeof(a), s.pm2_5, "%.1f");
   valueUnit(a, F_NUM, col, "ug/m3", 104);

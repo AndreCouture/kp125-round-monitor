@@ -28,6 +28,10 @@ struct Settings {
   char reserved[3];               // was padding in saved settings: keeps the fields below clean
   uint16_t pageSec[7];            // rotation: seconds on each page (enum Page)
   uint8_t rotate;                 // 1 = move through the pages by itself
+  // air-quality alert levels. pmBand: PM2.5 text is green up to [0], amber up to [1], red above.
+  // airTint: the background starts to redden at [2k] and is fully red at [2k+1]; k = PM2.5, VOC, NOx, CO2.
+  float pmBand[2];
+  float airTint[8];
 };
 Settings cfg;
 
@@ -48,6 +52,11 @@ void defaultSettings(Settings& s) {
   SET_STR(s.deviceId, "air-station");
   for (auto& t : s.pageSec) t = 10;
   s.pageSec[1] = 20;              // air quality: more to read
+  // PM2.5: EPA 2024 "Good" <= 9, amber to 35; tint from 15 (WHO 24 h guideline) to 55 (EPA "Unhealthy").
+  // CO2 from 1000 ppm (Health Canada). VOC / NOx are relative indexes with no standard: estimates.
+  s.pmBand[0] = 9;  s.pmBand[1] = 35;
+  const float tint[8] = {15, 55, 150, 400, 50, 250, 1000, 2000};
+  memcpy(s.airTint, tint, sizeof(tint));
 #ifdef WIFI_SSID
   SET_STR(s.wifiSsid, WIFI_SSID);
   SET_STR(s.wifiPass, WIFI_PASS);
