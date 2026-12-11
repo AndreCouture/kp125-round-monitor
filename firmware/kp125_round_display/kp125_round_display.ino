@@ -1217,14 +1217,19 @@ void drawMonth() {
 }
 
 #if ENABLE_AIR_QUALITY
+constexpr uint32_t AIR_INDEX_LEARN_MS = 12UL * 3600UL * 1000UL;   // VOC/NOx indexes ignored for the background until then
 // How bad the air is, 0 (fine) .. 1 (very bad): the worst of PM2.5, VOC index, NOx index and CO2, each
 // ramped between its two alert levels from the settings page (defaults and their sources: settings.h).
 float airSeverity(const AirSample& s) {
   auto ramp = [](float v, float lo, float hi) { return isnan(v) ? 0.0f : constrain((v - lo) / (hi - lo), 0.0f, 1.0f); };
   const float* t = cfg.airTint;
   float sev = ramp(s.pm2_5, t[0], t[1]);
-  sev = max(sev, ramp(s.voc, t[2], t[3]));
-  sev = max(sev, ramp(s.nox, t[4], t[5]));
+  // The SEN55 VOC/NOx indexes are relative to a baseline it learns over ~12 h after power-up and read
+  // far too high until then (VOC 458 in a room the reference monitor called good): they only tint after that.
+  if (millis() >= AIR_INDEX_LEARN_MS) {
+    sev = max(sev, ramp(s.voc, t[2], t[3]));
+    sev = max(sev, ramp(s.nox, t[4], t[5]));
+  }
   if (scd41Ok) sev = max(sev, ramp(s.co2_ppm, t[6], t[7]));
   return sev;
 }
