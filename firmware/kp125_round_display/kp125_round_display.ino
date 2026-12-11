@@ -183,6 +183,7 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 const uint16_t COL_BG    = rgb(0, 0, 0);
+uint16_t curBg = COL_BG;          // background of the page being drawn (AIR tints it red); text blends into this
 const uint16_t COL_TRACK = rgb(40, 40, 48);
 const uint16_t COL_TEXT  = rgb(240, 240, 240);
 const uint16_t COL_DIM   = rgb(130, 130, 140);
@@ -737,10 +738,10 @@ int textWidth(const char* s, const lgfx::IFont* font) {
   return gfx->textWidth(s);
 }
 
-// Text is drawn over the black background (glyph edges blend into COL_BG); y is the baseline
+// Text is drawn over curBg (glyph edges blend into it; black except on a tinted AIR page); y is the baseline
 void textAt(const char* s, int x, int y, const lgfx::IFont* font, uint16_t col, textdatum_t datum) {
   gfx->setFont(font);
-  gfx->setTextColor(col, COL_BG);
+  gfx->setTextColor(col, curBg);
   gfx->setTextDatum(datum);
   gfx->drawString(s, x, y);
 }
@@ -1216,6 +1217,19 @@ void drawMonth() {
 }
 
 #if ENABLE_AIR_QUALITY
+// How bad the air is, 0 (fine) .. 1 (very bad): the worst of PM2.5, VOC index, NOx index and CO2.
+// Starts after the green band (PM2.5 12 ug/m3; VOC 150 and NOx 50 are well above the index-100/1 baseline).
+float airSeverity(const AirSample& s) {
+  auto ramp = [](float v, float lo, float hi) { return isnan(v) ? 0.0f : constrain((v - lo) / (hi - lo), 0.0f, 1.0f); };
+  float sev = ramp(s.pm2_5, 12, 75);
+  sev = max(sev, ramp(s.voc, 150, 400));
+  sev = max(sev, ramp(s.nox, 50, 250));
+  if (scd41Ok) sev = max(sev, ramp(s.co2_ppm, 1000, 2000));
+  return sev;
+}
+// Background: black fading to deep red. Dark enough that white text stays readable.
+uint16_t airBackground(float sev) { return rgb((uint8_t)(sev * 125), 0, 0); }
+
 // PM2.5 large, the other readings below. "--" = no value (yet): the first sample after boot is
 // blank, and the VOC/NOx indexes (1..500) read 0 while the sensor is still conditioning.
 void drawAir() {
@@ -1230,6 +1244,7 @@ void drawAir() {
 
   // PM2.5 colour bands, ug/m3: up to 12 green, up to 35 amber, above that red
   uint16_t col = isnan(s.pm2_5) ? COL_DIM : s.pm2_5 <= 12 ? COL_GREEN : s.pm2_5 <= 35 ? COL_AMBER : COL_RED;
+  if (airSeverity(s) > 0.35f) col = COL_TEXT;      // red text would vanish on the red background
   fmt(a, sizeof(a), s.pm2_5, "%.1f");
   valueUnit(a, F_NUM, col, "ug/m3", 104);
   textCentered("PM2.5", 122, F_SMALL, COL_DIM);
@@ -1269,7 +1284,8 @@ void drawSettings() {
     snprintf(top, sizeof(top), "%s", portal::address);
     snprintf(bottom, sizeof(bottom), "code %s", portal::code);
   }
-  gfx->fillScreen(COL_BG);
+  curBg = COL_BG;
+  gfx->fillScreen(curBg);
   textCentered(top, 33, F_SMALL, COL_DIM);
   gfx->fillRect(41, 41, 158, 158, rgb(255, 255, 255));   // white margin so cameras can read it
   gfx->qrcode(qr, 48, 48, 144, 2);   // smallest version that fits, for the biggest squares
@@ -1320,7 +1336,11 @@ void drawUI() {
   float frac = constrain(shownW / MAX_W, 0.0f, 1.0f);
   uint16_t col = loadColor(frac);
 
-  gfx->fillScreen(COL_BG);
+  curBg = COL_BG;
+#if ENABLE_AIR_QUALITY
+  if (page == PAGE_AIR && sen55Ok && airSnapHave) curBg = airBackground(airSeverity(airSnap));
+#endif
+  gfx->fillScreen(curBg);
   if (page != PAGE_GAUGE) {
     if (page == PAGE_TASK) drawTask();
     else if (page == PAGE_TODAY) drawToday();
