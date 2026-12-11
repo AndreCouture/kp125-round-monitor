@@ -38,7 +38,7 @@ kit: the merged path is the one worth productizing; `stand/*.scad` is currently 
 - Settings page on the display (`settings.h`, `portal.h`, `portal_page.h`): hold 3 s, QR code with one-time code, setup hotspot when unconfigured. Settings live in NVS; `secrets.h` is only optional starting values. Plain HTTP is an exception the owner accepted. Tested on hardware: opening and QR sign-in; **not** tested: first-setup hotspot, a no-`secrets.h` board.
 - Air quality: SEN55 reads on the real board, AIR page works, the receiver is deployed and receives rows. SCD41 not fitted.
 - Phantom touches are filtered (see `docs/hardware.md`); watched only briefly.
-- Enclosure: `stand/air_station.scad` (upright SEN55) is the current design, not yet printed. The open wings in `display_stand.scad` were disliked by the owner; ask before removing.
+- Enclosure: `stand/air_station.scad` (upright SEN55) is the current design. First print 2026-12-08: side-wall sensor supports blocked the cap and the rear plate was loose; revised (cradle on the plate, four clip legs), revision not yet printed. The open wings in `display_stand.scad` were disliked by the owner; ask before removing.
 
 | Piece | State |
 |---|---|
