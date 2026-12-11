@@ -120,6 +120,8 @@ static void handleConfig() {
   d["nightFrom"] = cfg.nightFrom; d["nightTo"] = cfg.nightTo;
   d["maxW"] = cfg.maxW; d["rate"] = serialized(String(cfg.rate, 5));
   d["tempOffset"] = serialized(String(cfg.tempOffset, 1));
+  for (float v : cfg.pmBand) d["pmBand"].add(serialized(String(v, 1)));
+  for (float v : cfg.airTint) d["airTint"].add(serialized(String(v, 1)));
   d["pages"] = cfg.pages; d["homePage"] = cfg.homePage; d["printerPlug"] = cfg.printerPlug;
   d["has"]["wifiPass"] = cfg.wifiPass[0] != 0;
   d["has"]["kasaPass"] = cfg.kasaPass[0] != 0;
@@ -215,6 +217,13 @@ static const char* parse(JsonDocument& d, Settings& s) {
 
 #if ENABLE_AIR_QUALITY
   if (!number(d["tempOffset"], -20, 20, s.tempOffset)) return "Temperature correction is -20 to 20.";
+  for (size_t i = 0; i < 2; i++)
+    if (!number(d["pmBand"][i], 0, 1000, s.pmBand[i])) return "Check the PM2.5 colour limits.";
+  if (s.pmBand[0] >= s.pmBand[1]) return "The PM2.5 amber limit must be above the green limit.";
+  for (size_t i = 0; i < 8; i++)
+    if (!number(d["airTint"][i], 0, 10000, s.airTint[i])) return "Check the alert levels.";
+  for (size_t i = 0; i < 8; i += 2)
+    if (s.airTint[i] >= s.airTint[i + 1]) return "Each alert's full-red level must be above its start level.";
   if (!text(d["nasUrl"], s.nasUrl, sizeof(s.nasUrl), false) ||
       (s.nasUrl[0] && strncmp(s.nasUrl, "http://", 7) && strncmp(s.nasUrl, "https://", 8)))
     return "The upload address starts with http:// or https://.";

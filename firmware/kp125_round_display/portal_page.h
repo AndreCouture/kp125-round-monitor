@@ -57,6 +57,12 @@ static const char PAGE_HTML[] PROGMEM = R"HTML(<!doctype html>
     <small>Leave blank to keep the saved one. Needed if the address changes.</small>
     <label>Device name<input id="deviceId" maxlength="32" required></label>
     <label>Printer plug<select id="printerPlug"></select></label>
+    <h3>Alert levels</h3>
+    <small>The AIR page background turns from black to red between the two levels. The worst reading counts.</small>
+    <div id="tint"></div>
+    <small>PM2.5 number colour (&micro;g/m&sup3;): green up to, amber up to, red above.</small>
+    <div class="pair"><input id="pmBand0" type="number" min="0" max="1000" step="any" required>
+    <input id="pmBand1" type="number" min="0" max="1000" step="any" required></div>
   </fieldset>
   <button>Save and restart</button>
 </form>
@@ -77,6 +83,7 @@ label.row{display:flex;gap:.5rem;align-items:center}
 button{margin:.8rem .5rem 0 0;cursor:pointer}
 small{display:block;opacity:.7;margin-top:.2rem}
 .plug{border-top:1px solid #8884;margin-top:.8rem}
+.pair{display:flex;gap:.5rem}
 .page{display:flex;gap:.5rem;align-items:center;justify-content:space-between}
 .page input[type=number]{width:5.5rem;margin:.3rem 0 0}
 #msg{font-weight:600;position:sticky;top:0;background:Canvas;padding:.4rem 0;margin:0}
@@ -89,6 +96,7 @@ const ZONES = [['Eastern', 'EST5EDT,M3.2.0,M11.1.0'], ['Central', 'CST6CDT,M3.2.
   ['Mountain', 'MST7MDT,M3.2.0,M11.1.0'], ['Pacific', 'PST8PDT,M3.2.0,M11.1.0'],
   ['Atlantic', 'AST4ADT,M3.2.0,M11.1.0'], ['UTC', 'UTC0'], ['UK', 'GMT0BST,M3.5.0/1,M10.5.0'],
   ['Central Europe', 'CET-1CEST,M3.5.0,M10.5.0/3']];
+const TINTS = [['PM2.5 (\u00b5g/m\u00b3)', 0], ['VOC index', 2], ['NOx index', 4], ['CO2 (ppm, with SCD41)', 6]];
 const NUMBERS = ['returnSec', 'dayBright', 'nightBright', 'nightFrom', 'nightTo', 'maxW', 'rate', 'tempOffset'];
 const TEXTS = ['wifiSsid', 'kasaUser', 'currency', 'tz', 'ntp', 'nasUrl', 'deviceId'];
 const SECRETS = ['wifiPass', 'kasaPass', 'nasKey'];
@@ -167,6 +175,9 @@ async function load() {
     return el('div', { className: 'page', hidden: i === 1 && !air }, el('label', { className: 'row' }, box, name), secs);
   }));
   $('rotate').checked = c.rotate;
+  $('pmBand0').value = c.pmBand[0]; $('pmBand1').value = c.pmBand[1];
+  $('tint').replaceChildren(...TINTS.map(([name, k]) => el('label', {}, name,
+    el('div', { className: 'pair' }, ...[0, 1].map(j => el('input', { type: 'number', id: 'tint' + (k + j), min: 0, max: 10000, step: 'any', required: true, value: c.airTint[k + j] }))))));
   $('homePage').replaceChildren(...PAGES.map((n, i) => el('option', { value: i, textContent: n }))
     .filter((o, i) => i !== 1 || air));
   $('homePage').value = c.homePage;
@@ -200,6 +211,10 @@ $('settings').onsubmit = async ev => {
   body.rotate = $('rotate').checked;
   body.pageSec = PAGES.map((n, i) => Number($('sec' + i).value));
   body.printerPlug = Number($('printerPlug').value);
+  if (air) {
+    body.pmBand = [0, 1].map(j => Number($('pmBand' + j).value));
+    body.airTint = [0, 1, 2, 3, 4, 5, 6, 7].map(j => Number($('tint' + j).value));
+  }
   try {
     await api('/api/save', body);
     $('settings').hidden = true;
