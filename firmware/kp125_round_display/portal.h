@@ -227,6 +227,9 @@ static const char* parse(JsonDocument& d, Settings& s) {
   if (!text(d["nasUrl"], s.nasUrl, sizeof(s.nasUrl), false) ||
       (s.nasUrl[0] && strncmp(s.nasUrl, "http://", 7) && strncmp(s.nasUrl, "https://", 8)))
     return "The upload address starts with http:// or https://.";
+#ifndef HAS_NAS_CA
+  if (!strncmp(s.nasUrl, "https://", 8)) return "An https:// address needs NAS_CA in secrets.h (see the setup guide).";
+#endif
   if (!secret(d["nasKey"], s.nasKey, sizeof(s.nasKey))) return "The upload key is too long.";
   // a saved key must never follow a changed address
   if (s.nasUrl[0] && strcmp(s.nasUrl, cfg.nasUrl) != 0 && !*(d["nasKey"] | ""))

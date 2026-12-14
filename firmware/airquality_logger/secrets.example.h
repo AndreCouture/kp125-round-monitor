@@ -20,6 +20,15 @@
 // Small HTTP receiver on the NAS (see tools/airquality-receiver/). Plain HTTP on the
 // LAN only — don't expose this endpoint outside your network.
 #define NAS_INGEST_URL "http://ds923plus:8787/ingest"
+
+// For an https:// upload address only: the certificate authority that signed the receiver's certificate (PEM,
+// public). Uncomment to use it. Without it nothing is sent over https.
+// #define HAS_NAS_CA
+// static const char NAS_CA[] = R"EOF(
+// -----BEGIN CERTIFICATE-----
+// ...
+// -----END CERTIFICATE-----
+// )EOF";
 // Shared secret: generate your own (e.g. `openssl rand -hex 16`) and put the same
 // value in the receiver's API_KEY environment variable.
 #define NAS_API_KEY "change-me"

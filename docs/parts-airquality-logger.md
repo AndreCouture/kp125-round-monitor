@@ -83,7 +83,7 @@ with air quality on, comfortable headroom. Building *without*
 `ENABLE_AIR_QUALITY` doesn't need this change (90% of the default 1.3MB
 partition, same as before this feature existed).
 
-Set the upload address and key, device name, temperature correction and printer plug on the display's settings page (or give starting values in `secrets.h`). A blank upload address means no upload. The receiver in `tools/airquality-receiver/` must have the same key. The firmware reads the printer plug's already-polled wattage rather than opening a second session to it.
+Set the upload address and key, device name, temperature correction and printer plug on the display's settings page (or give starting values in `secrets.h`). A blank upload address means no upload. The receiver in `tools/airquality-receiver/` must have the same key. It serves plain HTTP; if you put it behind HTTPS, also define `NAS_CA` in `secrets.h` (see `secrets.example.h`) and rebuild: without it the firmware sends nothing to an `https://` address. The firmware reads the printer plug's already-polled wattage rather than opening a second session to it.
 
 **Verified on hardware (2026-12-07):** the SEN55 reads, the display has an AIR page, and rows reach the receiver; rows that cannot be sent are queued in flash and sent later. The SCD41 has not been fitted. The VOC and NOx indexes read 0 for about the first minute.
 
