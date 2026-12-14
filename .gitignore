@@ -5,3 +5,4 @@ out/
 build/
 .DS_Store
 .claude/settings.local.json
+mqtt_secrets.h
