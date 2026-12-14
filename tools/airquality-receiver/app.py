@@ -61,7 +61,8 @@ def get_db():
     db = getattr(g, "_db", None)
     if db is None:
         db = g._db = sqlite3.connect(DB_PATH)
-        db.execute("PRAGMA journal_mode=WAL")
+        # a rollback journal, not WAL: a dashboard that mounts only the database file, read-only, cannot open a WAL one
+        db.execute("PRAGMA journal_mode=DELETE")
         db.executescript(SCHEMA)
     return db
 
