@@ -1423,6 +1423,11 @@ void drawUI() {
   gfx->pushSprite(0, 0);
 }
 
+#if __has_include("mqtt_secrets.h") && !DEMO_MODE
+#include "mqttpub.h"    // optional: readings to your MQTT broker
+#define PUBLISH_MQTT 1
+#endif
+
 void setup() {
   Serial.begin(115200);
   loadSettings();
@@ -1460,6 +1465,9 @@ void setup() {
 
   // 16 KB: TPAP's elliptic-curve and certificate code needs more than 8 KB
   xTaskCreatePinnedToCore(pollTask, "poll", 16384, nullptr, 1, nullptr, 0);
+#ifdef PUBLISH_MQTT
+  xTaskCreatePinnedToCore(mqttpub::task, "mqtt", 10240, nullptr, 1, nullptr, 0);
+#endif
 
 #if ENABLE_AIR_QUALITY
   // The app3M_fat9M_16MB scheme has no "spiffs" partition (LittleFS's default label), only

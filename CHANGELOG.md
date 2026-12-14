@@ -4,6 +4,10 @@ Changes since the repository was made public. Dates are when the change reached 
 
 ## Unreleased
 
+### Added
+
+- Optional: publish each plug's readings to your own MQTT broker over TLS, once a minute, when `mqtt_secrets.h` exists (see [docs/setup.md](docs/setup.md#optional-publish-readings-to-an-mqtt-broker)). The commit hook also refuses that file and its password.
+
 ### Fixed
 
 - Touch: a quick swipe could be taken as a tap (next page). The touch chip is now read about every 10 ms instead of every 50-60 ms, a touch ends only after the finger has been gone for 80 ms, and the chip's own slide detection rules out a tap. A tap now moves at most 8 px and a swipe at least 15 px; anything between is ignored.

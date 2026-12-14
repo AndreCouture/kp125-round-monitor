@@ -84,6 +84,30 @@ Saved passwords and keys are never shown again: leave a field blank to keep it. 
 
 A few build-time constants remain at the top of `kp125_round_display.ino`: `POLL_MS` (how often each plug is read, 3000) and `WAKE_MS` (how long a touch keeps the screen bright at night, 30000).
 
+### Optional: publish readings to an MQTT broker
+
+The display can publish each plug's readings to your own MQTT broker. This is built only when `firmware/kp125_round_display/mqtt_secrets.h` exists.
+
+1. Install **PubSubClient** from the Library Manager.
+2. Create an account for the display on your broker, with a TLS listener on port 8883.
+3. Copy `mqtt_secrets.example.h` to `mqtt_secrets.h` (git-ignored), fill it in, then build and flash (section 7).
+
+| Value | Meaning |
+| :--- | :--- |
+| `MQTT_HOST` | Broker IP address or name |
+| `MQTT_TLS_NAME` | A name listed on the broker's certificate, so you can connect by IP address |
+| `MQTT_USER`, `MQTT_PASS` | The broker account |
+| `MQTT_CA` | The certificate authority that signed the broker's certificate (PEM) |
+
+These are not on the settings page: changing one needs a rebuild and flash. The password is stored in flash in plain text. The display's network must be able to reach the broker on TCP 8883.
+
+| Topic | Content |
+| :--- | :--- |
+| `home/power/<plug>/state` | Every 60 s, for example `{"online":true,"w":10.1,"v":121.4,"a":0.177,"today_kwh":0.159,"month_kwh":7.212}`; `{"online":false}` for an offline plug. Unknown energy values are left out. |
+| `home/power/display/availability` | Retained: `online`, or `offline`, which the broker sets when the display disappears |
+
+`<plug>` is the plug's name in lower case, with anything that is not a letter or digit replaced by `-`.
+
 ## 7. Flash and first boot
 
 1. *Optional but useful:* flash `firmware/kp125_monitor` first and open the serial monitor at **115200** baud. It prints each plug's power, voltage, current and energy, or why a plug did not answer.
@@ -141,6 +165,7 @@ At night the screen dims; the first touch only wakes it. It stays bright if tota
 | `TPAP waiting for NTP time` | The clock is not set yet; this is normal for a few seconds after start-up. If it stays, check internet access or set the time server to a LAN one. |
 | `plug confirmation mismatch (wrong KASA_PASS?)` | The TP-Link login doesn't match the account the plugs belong to. |
 | `backing off after N failed login(s)` | Repeated login failures: the firmware waits 3 s, doubling to 5 min, between attempts so the plug isn't flooded. |
+| `mqtt: connect failed` on the serial monitor | The line gives the TLS error and the display's address and gateway; it retries every 30 s. Check that the display's network can reach the broker on TCP 8883 (a firewall between networks or sites is a common cause), then `MQTT_TLS_NAME`, `MQTT_CA` and the account. |
 | `port 9999 timed out` | Wrong IP, plug offline, or the display is on a network that can't reach the plug (see [Prepare the plugs](#3-prepare-the-plugs)). |
 | Pages change or the settings close by themselves | Stray readings from the touch chip. The firmware ignores impossible points and reads with no signal on the touch interrupt line; the serial log (115200) prints every touch it acts on. |
 | `/dev/cu.*` does not list the board | A charge-only USB cable lights the screen but carries no data. |

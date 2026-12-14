@@ -4,9 +4,9 @@
 """Refuse commits that would leak credentials. Enabled with: git config core.hooksPath .githooks
 
 Blocks a commit when the staged changes contain:
-  1. any file named secrets.h (only secrets.example.h belongs in git);
+  1. any file named secrets.h or mqtt_secrets.h (only the .example.h files belong in git);
   2. a value from the local, git-ignored secrets.h files (Wi-Fi SSID/password, TP-Link account);
-  3. a WIFI_PASS / KASA_USER / KASA_PASS definition that isn't one of the example placeholders.
+  3. a WIFI_PASS / KASA_USER / KASA_PASS / MQTT_PASS definition that isn't one of the example placeholders.
 Matches are reported by key and file only; the secret itself is never printed.
 """
 import re
@@ -14,9 +14,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-KEYS = ("WIFI_SSID", "WIFI_PASS", "KASA_USER", "KASA_PASS")
-PLACEHOLDERS = {"your-ssid", "your-password", "you@example.com", "your-kasa-password", ""}
-DEFINE = re.compile(r'#define\s+(WIFI_PASS|KASA_USER|KASA_PASS)\s+"([^"]*)"')
+KEYS = ("WIFI_SSID", "WIFI_PASS", "KASA_USER", "KASA_PASS", "MQTT_PASS")
+PLACEHOLDERS = {"your-ssid", "your-password", "you@example.com", "your-kasa-password", "your-mqtt-password", ""}
+DEFINE = re.compile(r'#define\s+(WIFI_PASS|KASA_USER|KASA_PASS|MQTT_PASS)\s+"([^"]*)"')
 
 
 def git(*args: str) -> str:
@@ -29,12 +29,12 @@ def main() -> int:
 
     staged = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines() if p]
     for p in staged:
-        if Path(p).name == "secrets.h":
-            problems.append(f"{p}: secrets.h must never be committed (it is git-ignored for a reason)")
+        if Path(p).name in ("secrets.h", "mqtt_secrets.h"):
+            problems.append(f"{p}: this secrets file must never be committed (it is git-ignored for a reason)")
 
     # Real values from the local secrets.h files
     secrets = {}
-    for f in root.rglob("secrets.h"):
+    for f in [*root.rglob("secrets.h"), *root.rglob("mqtt_secrets.h")]:
         text = f.read_text(errors="ignore")
         for k in KEYS:
             m = re.search(r"#define\s+" + k + r'\s+"([^"]*)"', text)
