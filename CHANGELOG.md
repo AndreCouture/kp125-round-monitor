@@ -4,6 +4,10 @@ Changes since the repository was made public. Dates are when the change reached 
 
 ## Unreleased
 
+### Security
+
+- Air-quality upload: an `https://` address was accepted without checking the server's certificate. It is now used only with a CA to check against (`NAS_CA` in `secrets.h`), and nothing is sent without one. If you used `https://`, add `NAS_CA` and rebuild; queued rows are kept and sent afterwards. `http://` is unchanged.
+
 ### Added
 
 - Optional: publish each plug's readings to your own MQTT broker over TLS, once a minute, when `mqtt_secrets.h` exists (see [docs/setup.md](docs/setup.md#optional-publish-readings-to-an-mqtt-broker)). The commit hook also refuses that file and its password.

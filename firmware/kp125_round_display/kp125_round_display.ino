@@ -321,6 +321,18 @@ void airQueueLine(const String& line) {
   f.close();
 }
 
+// https is used only with a CA to check the server against (NAS_CA in secrets.h): http.begin(url) alone
+// would accept any certificate. Without one nothing is sent.
+bool uploadBegin(HTTPClient& http, const char* url) {
+  if (strncmp(url, "http://", 7) == 0) return http.begin(url);
+#ifdef HAS_NAS_CA
+  return http.begin(url, NAS_CA);
+#else
+  Serial.println("upload: https needs NAS_CA in secrets.h, nothing sent");
+  return false;
+#endif
+}
+
 bool airPushLine(const String& line) {
   long long ts; float pm1_0, pm2_5, pm4_0, pm10, voc, nox, temp_c, rh_pct, co2_ppm, printer_w;
   int printer_online;
@@ -345,7 +357,7 @@ bool airPushLine(const String& line) {
 
   HTTPClient http;
   http.setTimeout(4000);
-  if (!http.begin(cfg.nasUrl)) return false;
+  if (!uploadBegin(http, cfg.nasUrl)) return false;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-API-Key", cfg.nasKey);
   int code = http.POST(body);

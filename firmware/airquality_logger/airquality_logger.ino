@@ -152,6 +152,18 @@ void queueLine(const String& line) {
   f.close();
 }
 
+// https is used only with a CA to check the server against (NAS_CA in secrets.h): http.begin(url) alone
+// would accept any certificate. Without one nothing is sent.
+bool uploadBegin(HTTPClient& http, const char* url) {
+  if (strncmp(url, "http://", 7) == 0) return http.begin(url);
+#ifdef HAS_NAS_CA
+  return http.begin(url, NAS_CA);
+#else
+  Serial.println("upload: https needs NAS_CA in secrets.h, nothing sent");
+  return false;
+#endif
+}
+
 // Push one CSV line to the NAS. Returns true on HTTP 2xx.
 bool pushLine(const String& line) {
   // columns match toCsvLine() above
@@ -177,7 +189,7 @@ bool pushLine(const String& line) {
 
   HTTPClient http;
   http.setTimeout(4000);
-  if (!http.begin(NAS_INGEST_URL)) return false;
+  if (!uploadBegin(http, NAS_INGEST_URL)) return false;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-API-Key", NAS_API_KEY);
   int code = http.POST(body);
